@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+src/.wrangler/
+.dev.vars*
+wrangler.self-host.jsonc
+.env
+.env.*
+*.log
