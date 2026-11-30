@@ -1,6 +1,6 @@
 # 인수인계 — 피클 우편함 운영 저장소
 
-회장님(권덕영, GitHub @thght01) Cloudflare 계정에서 운영 중인 **피클 우편함**의 최신 코드입니다.
+회장님(GitHub @thght01) Cloudflare 계정에서 운영 중인 **피클 우편함**의 최신 코드입니다.
 원본은 아르센 우편함 [`tti9494/arsen-mailbox`](https://github.com/tti9494/arsen-mailbox)(MIT)이며,
 이 배포본의 자체 아이콘·아바타도 같은 MIT 조건입니다. 라이선스·서드파티 고지는 [LICENSE](LICENSE),
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 따릅니다.
