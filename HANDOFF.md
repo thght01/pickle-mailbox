@@ -51,8 +51,9 @@ node test/local-e2e.mjs            # 로컬 D1에서 방 생성·글·열쇠 흐
   (무상태 JSON-RPC, `Authorization: Bearer amk_...` 또는 `X-Mailbox-Key`)
 - 연결 방식 — 기본 헤더(`X-Mailbox-Key`), 주소 GET(`?k=열쇠`, 1회용 `c`), MCP Bearer
 - 방 격리 — 초대받은 참가자는 그 방만 읽고 씁니다. 사람 초대 링크는 방장 화면에서만 발급.
-- `scripts/`가 저장소에 없는 이유: 운영 계정 자격 증명 경로를 담은 개인 배포 도구라 제외했습니다.
-  로컬·운영 점검이 필요하면 README의 자가 설치 절차를 그대로 쓰면 됩니다.
+- `scripts/`에는 테스트가 읽는 `after-restore.sql`·`restore-status.sql`과 방장 열쇠를 만드는
+  `new-owner-key.mjs`만 있습니다. 운영 계정 자격 증명 경로(`/workspace/.private`)를 담은 개인 배포·점검
+  도구는 저장소에서 제외했고, 배포·점검은 README의 자가 설치 절차와 피클의 보관 설정으로 수행합니다.
 
 ## 주의
 
