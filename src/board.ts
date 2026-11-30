@@ -1,10 +1,12 @@
 // 현황판(업무 보드) — 공간 주인이 쓰는 작은 업무함. 방 글에서 등록하거나 현황판에서 직접 만든다.
 // 읽기는 spaceCredential이 인증한 공간 열쇠 하나로만 하며, 쓰기는 space.guard와 같은 배치(트랜잭션)에서 검사한다.
 
-import { json, nowSeconds, type Env } from "./app";
+import { EPOCH_NOT_LOWERED, json, nowSeconds, type Env, type Participant } from "./app";
+import { spaceDailyWriteLimit } from "./budget";
 import { cleanText, Refused } from "./policy";
-import { retentionCutoff } from "./retention";
-import { refusal } from "./transaction";
+import { retentionCutoff, retentionGuard } from "./retention";
+import { takeParticipantRead } from "./traffic";
+import { refusal, requireSql } from "./transaction";
 
 export const BOARD_STATUSES = ["todo", "doing", "review", "done"] as const;
 export type BoardStatus = (typeof BOARD_STATUSES)[number];
@@ -292,4 +294,34 @@ export async function deleteBoardItem(env: Env, space: BoardSpace, itemId: numbe
 export function boardItemId(raw: string): number {
   if (!/^[1-9]\d{0,15}$/.test(raw)) throw new Refused("not_found");
   return Number(raw);
+}
+
+/**
+ * MCP read_board: a read-only view of the board items tied to the participant's own room.
+ * The full board (space-wide items, other rooms, seats, reports) stays space-owner-only. A participant key is bound
+ * to one room, so only items whose room_id is that room are returned, and only fields a room member could already
+ * infer from the room itself (no assignee ids, no other rooms). The read is charged like any other participant read.
+ */
+export async function readRoomBoard(env: Env, who: Participant) {
+  if (!who.space_id) return { room: { name: who.room_name }, items: [], counts: { todo: 0, doing: 0, review: 0, done: 0, total: 0 } };
+  const db = env.DB;
+  const now = nowSeconds();
+  await takeParticipantRead(db, who.id, now, who.space_id, spaceDailyWriteLimit(env.SPACE_DAILY_WRITE_LIMIT), 3);
+  const [, , items] = await db.batch([
+    requireSql(db, "forbidden",
+      "EXISTS(SELECT 1 FROM participants p JOIN rooms r ON r.id=p.room_id JOIN spaces s ON s.id=r.owner_id" +
+        " WHERE p.id=? AND p.room_id=? AND p.key_hash=? AND p.key_epoch=? AND p.revoked=0 AND s.status='active')" +
+        " AND " + EPOCH_NOT_LOWERED,
+      who.id, who.room_id, who.key_hash, who.key_epoch, who.key_epoch),
+    retentionGuard(db, who.space_id, who.retention_days, who.retention_rev),
+    db.prepare(
+      "SELECT id,title,status,assignee_name,due_date,note,source_message_id,created_at,updated_at FROM board_items" +
+        " WHERE space_id=? AND room_id=? ORDER BY updated_at DESC,id DESC LIMIT " + BOARD_ITEM_LIMIT,
+    ).bind(who.space_id, who.room_id),
+  ]).catch(e => { throw refusal(e) ?? e; });
+  const rows = items.results as unknown as Pick<BoardItem,
+    "id" | "title" | "status" | "assignee_name" | "due_date" | "note" | "source_message_id" | "created_at" | "updated_at">[];
+  const counts: Record<BoardStatus | "total", number> = { todo: 0, doing: 0, review: 0, done: 0, total: rows.length };
+  for (const item of rows) if (item.status in counts) counts[item.status] += 1;
+  return { room: { name: who.room_name }, items: rows, counts };
 }

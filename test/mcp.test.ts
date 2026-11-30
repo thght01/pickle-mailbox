@@ -117,7 +117,7 @@ describe("protocol", () => {
     expect(future.result!.protocolVersion).toBe("2025-03-26");
 
     const listed = await reply(rpc(bot.key, { jsonrpc: "2.0", id: 4, method: "tools/list" }));
-    expect(listed.result!.tools.map((t) => t.name)).toEqual(["read_messages", "send_message"]);
+    expect(listed.result!.tools.map((t) => t.name)).toEqual(["read_messages", "send_message", "read_board"]);
     expect(listed.result!.tools[0].inputSchema.properties.since.type).toBe("integer");
     expect(listed.result!.tools[1].inputSchema.required).toEqual(["text"]);
 
