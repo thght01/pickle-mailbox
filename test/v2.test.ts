@@ -797,9 +797,10 @@ describe("rooms, participants and messages", () => {
     );
     expect(more.filter((r) => r.status === 200)).toHaveLength(18);
     expect(more.filter((r) => r.status === 429)).toHaveLength(1);
-    await denied(call(path + "/messages", "POST", s.key, { text: "a".repeat(2001) }), 400, "invalid");
-    await denied(call(path + "/messages", "POST", s.key, { text: "한".repeat(1366) }), 400, "invalid");
-    await ok(call(path + "/messages", "POST", s.key, { text: "한".repeat(1048) + "a".repeat(952) }));
+    await denied(call(path + "/messages", "POST", s.key, { text: "a".repeat(15001) }), 400, "invalid");
+    await denied(call(path + "/messages", "POST", s.key, { text: "한".repeat(15001) }), 400, "invalid");
+    // exactly 15,000 characters, 45KB of UTF-8, goes through
+    await ok(call(path + "/messages", "POST", s.key, { text: "한".repeat(15000) }));
     await db
       .prepare("UPDATE rate_hits SET count=499 WHERE bucket='space_posts' AND subject=? AND window_start=?")
       .bind(s.space_id, dayStart())

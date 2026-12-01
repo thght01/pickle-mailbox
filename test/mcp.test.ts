@@ -168,8 +168,8 @@ describe("protocol", () => {
 
     const huge = await call("/mcp", {
       method: "POST", key: bot.key,
-      headers: { "content-type": "application/json", "content-length": String(64 * 1024) },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping", params: { padding: "x".repeat(40 * 1024) } }),
+      headers: { "content-type": "application/json", "content-length": String(200 * 1024) },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping", params: { padding: "x".repeat(180 * 1024) } }),
     });
     expect(huge.status).toBe(413);
   });

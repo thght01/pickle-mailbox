@@ -14,7 +14,7 @@ import { DailyCapacity, refreshCapacityOnRefusal } from "./budget";
 import { Refused } from "./policy";
 import { refusal } from "./transaction";
 
-const MAX_BODY = 32 * 1024;
+const MAX_BODY = 160 * 1024; // 64KB of message text plus JSON-RPC and escaping overhead
 export const MCP_SERVER_INFO = { name: "pickle-mailbox-mcp", version: "1.0.0" };
 /** Echoed only when the client asks for a version we implement; otherwise our latest. */
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];

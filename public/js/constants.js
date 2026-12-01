@@ -10,8 +10,8 @@ export const SPACE_LIMITS = Object.freeze({
   rooms: 10,
   participants: 20,
   messages_per_day: 500,
-  message_bytes: 4096,
-  max_chars: 2000,
+  message_bytes: 65536,
+  max_chars: 15000,
   retention_days: 30,
   assistant_read_seconds: 30,
 });
@@ -291,7 +291,7 @@ export const ERROR_MESSAGES = {
   image_site_daily: "오늘 우편함의 이미지 올리기 한도에 도달했습니다. 한국 시각 오전 9시 이후 다시 시도해 주세요.",
   image_space_daily: "오늘 이 공간의 이미지 올리기 한도에 도달했습니다. 한국 시각 오전 9시 이후 다시 시도해 주세요.",
   image_participant_minute: "이미지를 너무 자주 올렸습니다. 잠시 뒤 다시 시도해 주세요.",
-  text_too_long: "글이 너무 깁니다(최대 2,000자 · 4KB 이내).",
+  text_too_long: "글이 너무 깁니다(최대 15,000자 · 64KB 이내).",
   offline: "오프라인 상태입니다. 인터넷 연결이 돌아오면 자동으로 다시 읽습니다.",
   network: "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
 };
