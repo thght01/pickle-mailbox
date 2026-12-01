@@ -63,7 +63,7 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=1";
+} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=2";
 import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.1";
 import { initTheme } from "./theme.js?v=2.4.1";
 import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.1";
@@ -3411,6 +3411,86 @@ function buildBoardItemCard(item) {
   );
 }
 
+/* ---- 지금 내 손이 필요한 일: 링크·태그가 붙은 업무를 맨 위에모으고, 처리하면 아래로 접는다 ---- */
+const ACTION_LABELS = { done: "완료", passed: "패스" };
+
+function actionTagList(item) {
+  return String(item.action_tags ?? "").split(/[·,]/).map((t) => t.trim()).filter(Boolean);
+}
+
+async function setActionState(item, next) {
+  if (!item || item.action_state === next) return;
+  const previous = item.action_state;
+  // 누르는 즉시 화면을 바꾸고, 서버가 거절하면 되돌린다.
+  item.action_state = next;
+  renderBoardBody();
+  try {
+    await apiRequest(`/api/board/${item.id}`, { method: "PATCH", spaceKey: getSpaceKey(), body: { action_state: next } });
+    await loadBoard({ quiet: true });
+  } catch (err) {
+    item.action_state = previous;
+    renderBoardBody();
+    if (isAuthRefusal(err)) handleDefinitiveAuthRefusal(err, false);
+    else boardNoticeOnce(boardErrorText(err));
+  }
+}
+
+function buildActionCard(item) {
+  const pending = item.action_state === "pending";
+  const safeUrl = /^https?:\/\//i.test(item.action_url ?? "") ? item.action_url : null;
+  const tags = actionTagList(item);
+  return el(
+    "article",
+    { className: `board-card board-action-card${pending ? "" : " is-finished"}`, dataset: { itemId: String(item.id), actionState: item.action_state } },
+    el("h3", { className: "board-card-title", text: item.title }),
+    tags.length ? el("div", { className: "board-card-meta" }, ...tags.map((t) => el("span", { className: "chip board-tag", text: t }))) : null,
+    item.note && pending ? el("p", { className: "board-card-note", text: item.note }) : null,
+    el(
+      "div",
+      { className: "board-card-actions" },
+      pending
+        ? [
+            safeUrl
+              ? el("a", { className: "mini-action-btn board-action-link", href: safeUrl, target: "_blank", rel: "noopener noreferrer" }, "링크 열기")
+              : null,
+            el("button", { type: "button", className: "mini-action-btn board-action-done", onClick: () => void setActionState(item, "done") }, "완료"),
+            el("button", { type: "button", className: "mini-action-btn board-action-pass", onClick: () => void setActionState(item, "passed") }, "패스"),
+          ]
+        : [
+            el("span", { className: "chip", text: ACTION_LABELS[item.action_state] ?? item.action_state }),
+            el("button", { type: "button", className: "mini-action-btn", onClick: () => void setActionState(item, "pending") }, "되돌리기"),
+          ],
+    ),
+  );
+}
+
+function buildActionQueue(items) {
+  const queued = items.filter((item) => item.action_state);
+  if (!queued.length) return null;
+  const pending = queued.filter((item) => item.action_state === "pending");
+  const finished = queued.filter((item) => item.action_state !== "pending");
+  return el(
+    "section",
+    { className: "board-section board-actions", "aria-label": "지금 내 손이 필요한 일" },
+    el(
+      "div",
+      { className: "board-section-head" },
+      el("h2", { className: "board-section-title", text: `지금 내 손이 필요한 일 (${pending.length}건 남음)` }),
+    ),
+    pending.length
+      ? el("div", { className: "board-col-list" }, ...pending.map(buildActionCard))
+      : el("p", { className: "board-empty", text: "지금 처리할 일이 없습니다." }),
+    finished.length
+      ? el(
+          "details",
+          { className: "board-actions-finished" },
+          el("summary", { text: `처리한 일 ${finished.length}건` }),
+          el("div", { className: "board-col-list" }, ...finished.map(buildActionCard)),
+        )
+      : null,
+  );
+}
+
 function buildBoardReportRow(report) {
   const count = Math.max(Number(report.reply_count) || 0, Number(report.answered_count) || 0);
   const meta = kindMeta({ kind: report.sender_kind, ai_type: report.ai_type });
@@ -3479,6 +3559,9 @@ function renderBoardBody(box = document.getElementById("board-body")) {
   box.appendChild(inner);
   if (state.boardNotice) inner.appendChild(el("p", { className: "board-note", role: "status", text: state.boardNotice }));
 
+  const queue = buildActionQueue(data.items ?? []);
+  if (queue) inner.appendChild(queue);
+
   const counts = data.counts ?? {};
   const unanswered = (data.rooms ?? []).reduce((sum, room) => sum + (Number(room.unanswered) || 0), 0);
   const stats = [
@@ -3517,7 +3600,7 @@ function renderBoardBody(box = document.getElementById("board-body")) {
     ),
   );
 
-  const items = data.items ?? [];
+  const items = (data.items ?? []).filter((item) => !item.action_state);
   inner.appendChild(
     el(
       "section",

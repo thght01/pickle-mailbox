@@ -32,7 +32,11 @@ type Reply = {
     room_id: string | null;
     room_name: string | null;
     source_message_id: number | null;
+    action_url: string | null;
+    action_tags: string | null;
+    action_state: string | null;
   };
+  action: { pending: number; done: number; passed: number };
   items: Reply["item"][];
   counts: Record<string, number>;
   rooms: { room_id: string; room_name: string; unanswered: number; assistants: { name: string }[] }[];
@@ -250,5 +254,59 @@ describe("board", () => {
     expect((await response.json<Reply>()).error).toBe("board_full");
     const listed = await ok(call(board(owner.key), "GET", owner.key));
     expect(listed.counts.total).toBe(BOARD_ITEM_LIMIT);
+  });
+
+  it("keeps an action queue: link and tags enter pending, owner moves it to done or passed", async () => {
+    const owner = await ok(signup());
+    const guestOwner = await ok(signup());
+    const plain = await ok(call(board(owner.key), "POST", owner.key, { title: "그냥 업무" }));
+    expect(plain.item).toMatchObject({ action_url: null, action_tags: null, action_state: null });
+
+    const made = await ok(call(board(owner.key), "POST", owner.key, {
+      title: "본인 인증하기",
+      action_url: "https://example.com/verify",
+      action_tags: "실명인증·3분·오늘 마감",
+    }));
+    expect(made.item).toMatchObject({
+      action_url: "https://example.com/verify",
+      action_tags: "실명인증·3분·오늘 마감",
+      action_state: "pending",
+    });
+    const second = await ok(call(board(owner.key), "POST", owner.key, { title: "서류 확인", action_tags: "1분" }));
+    expect(second.item.action_state).toBe("pending");
+
+    let listed = await ok(call(board(owner.key), "GET", owner.key));
+    expect(listed.action).toEqual({ pending: 2, done: 0, passed: 0 });
+
+    const done = await ok(call(`${board(owner.key)}/${made.item.id}`, "PATCH", owner.key, { action_state: "done" }));
+    expect(done.item.action_state).toBe("done");
+    await ok(call(`${board(owner.key)}/${second.item.id}`, "PATCH", owner.key, { action_state: "passed" }));
+    listed = await ok(call(board(owner.key), "GET", owner.key));
+    expect(listed.action).toEqual({ pending: 0, done: 1, passed: 1 });
+    const back = await ok(call(`${board(owner.key)}/${made.item.id}`, "PATCH", owner.key, { action_state: "pending" }));
+    expect(back.item.action_state).toBe("pending");
+    const cleared = await ok(call(`${board(owner.key)}/${made.item.id}`, "PATCH", owner.key, {
+      action_state: null, action_url: null, action_tags: null,
+    }));
+    expect(cleared.item).toMatchObject({ action_state: null, action_url: null, action_tags: null });
+
+    for (const bad of [
+      { action_state: "later" },
+      { action_url: "javascript:alert(1)" },
+      { action_url: "ftp://example.com/a" },
+      { action_url: "https://someone@example.com/" },
+      { action_url: "https://example.com/a b" },
+      { action_url: "https://example.com/" + "a".repeat(500) },
+      { action_tags: "줄\n바꿈" },
+      { action_tags: "가".repeat(81) },
+    ]) {
+      await denied(call(`${board(owner.key)}/${plain.item.id}`, "PATCH", owner.key, bad), 400, "invalid");
+      await denied(call(board(owner.key), "POST", owner.key, { title: "나쁜 값", ...bad }), 400, "invalid");
+    }
+    // 다른 공간은 건드릴 수 없다.
+    await denied(
+      call(`${board(guestOwner.key)}/${second.item.id}`, "PATCH", guestOwner.key, { action_state: "done" }),
+      404, "not_found",
+    );
   });
 });

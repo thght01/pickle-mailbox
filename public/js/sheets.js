@@ -1808,6 +1808,14 @@ export function openBoardItemSheet(sheets, {
         placeholder: "메모 (선택)",
       });
       noteInput.value = item?.note ?? defaultNote;
+      const urlInput = el("input", {
+        id: "board-item-url", className: "input", type: "url", maxlength: "500", inputmode: "url",
+        value: item?.action_url ?? "", placeholder: "https://… (선택)",
+      });
+      const tagsInput = el("input", {
+        id: "board-item-tags", className: "input", type: "text", maxlength: "80",
+        value: item?.action_tags ?? "", placeholder: "예: 실명인증·3분·오늘 마감 (선택)",
+      });
 
       const errLine = el("p", { className: "composer-feedback", role: "alert", hidden: true });
       const saveBtn = el("button", { type: "submit", className: "btn btn-primary btn-block" },
@@ -1835,7 +1843,14 @@ export function openBoardItemSheet(sheets, {
             due_date: dueInput.value || null,
             note: noteInput.value.trim() ? noteInput.value : null,
             room_id: roomSelect.value || null,
+            action_url: urlInput.value.trim() || null,
+            action_tags: tagsInput.value.trim() || null,
           };
+          if (payload.action_url || payload.action_tags) {
+            if (!item?.action_state) payload.action_state = "pending";
+          } else if (item?.action_state) {
+            payload.action_state = null;
+          }
           saveBtn.disabled = true;
           errLine.hidden = true;
           try {
@@ -1868,6 +1883,13 @@ export function openBoardItemSheet(sheets, {
         el("div", { className: "field" },
           el("label", { className: "field-label", for: "board-item-note", text: "메모" }),
           noteInput),
+        el("div", { className: "field" },
+          el("label", { className: "field-label", for: "board-item-url", text: "열 링크 (내 손이 필요한 일)" }),
+          urlInput),
+        el("div", { className: "field" },
+          el("label", { className: "field-label", for: "board-item-tags", text: "태그" }),
+          tagsInput,
+          el("p", { className: "field-hint", text: "링크나 태그를 넣으면 현황판 맨 위 ‘지금 내 손이 필요한 일’에 올라갑니다." })),
         errLine,
         saveBtn,
       );
