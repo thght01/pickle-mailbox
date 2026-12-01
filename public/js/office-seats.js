@@ -36,8 +36,14 @@ export const OFFICE_BUBBLE = Object.freeze({
   heightPx: 22, // 11px * 1.3 line-height + 위아래 padding
   gapPx: 2, // 자리 요소와 말풍선 사이(CSS calc 의 2px)
   seatWidthPct: 13, // .office-seat width (무대 너비의 %)
-  seatHeightPx: 92, // 캐릭터(자리 폭 46% × 1.25) + 이름 알약 한 줄
+  seatHeightPx: 90, // 1200px 무대 기준 값(officeSeatHeight 참고). 실제 계산은 무대 폭을 따른다.
 });
+
+/** 자리 하나의 세로 크기(px): 캐릭터(자리 폭의 40%, 최대 64px) + 이름 알약 한 줄. */
+export function officeSeatHeight(stageW) {
+  const charW = Math.min(64, Math.max(20, 0.4 * 0.13 * stageW));
+  return (charW * 80) / 64 + 12;
+}
 /** 테스트·검증에 쓰는 기준 무대 크기(16:9). */export const OFFICE_STAGE = Object.freeze({ width: 1200, height: 675 });
 
 /** 좌석 군집의 가로 중심(%): 세로로 긴 무대에서 잘라 보여 줄 때 이 중심을 화면 가운데에 둔다. */
@@ -66,7 +72,7 @@ export function officeSeatBox(seat, stageW = OFFICE_STAGE.width, stageH = OFFICE
   const bw = OFFICE_BUBBLE.maxWidthPx;
   const bh = OFFICE_BUBBLE.heightPx;
   const halfW = ((OFFICE_BUBBLE.seatWidthPct / 100) * stageW) / 2;
-  const halfH = OFFICE_BUBBLE.seatHeightPx / 2;
+  const halfH = officeSeatHeight(stageW) / 2;
   const gap = OFFICE_BUBBLE.gapPx;
   switch (seat.bubble) {
     case "down":
@@ -108,6 +114,15 @@ export function emptyOfficeSeats(seated) {
 
 const overlap = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
 
+/** 자리 캐릭터의 대략적인 상자(px). */
+export function officeSeatBodyBox(seat, stageW = OFFICE_STAGE.width, stageH = OFFICE_STAGE.height) {
+  const cx = (seat.x / 100) * stageW;
+  const cy = (seat.y / 100) * stageH;
+  const charW = Math.min(64, Math.max(20, 0.4 * 0.13 * stageW));
+  const charH = (charW * 80) / 64;
+  return { l: cx - charW / 2, r: cx + charW / 2, t: cy - charH / 2, b: cy + charH / 2 };
+}
+
 /** 자리 이름 알약의 대략적인 상자(px). 캐릭터 아래 가운데에 놓이는 이름표라, 말풍선이 이 위로 열리면
  * 글자가 가려진다. 이름 길이로 폭을 어림한다(CSS 의 9~11px 글자 기준). */
 export function officeSeatLabelBox(seat, name, stageW = OFFICE_STAGE.width, stageH = OFFICE_STAGE.height) {
@@ -116,7 +131,7 @@ export function officeSeatLabelBox(seat, name, stageW = OFFICE_STAGE.width, stag
   const charW = Math.min(64, Math.max(20, 0.4 * 0.13 * stageW));
   const charH = (charW * 80) / 64;
   const width = Math.min(96, Math.max(24, String(name ?? "").length * 9 + 10));
-  const top = cy + charH / 2 - 2;
+  const top = cy + charH / 2 - 8; // CSS 의 이름 알약 margin-top(-6px) 만큼 위로 당겨 잡는다
   return { l: cx - width / 2, r: cx + width / 2, t: top, b: top + 16 };
 }
 
@@ -151,35 +166,42 @@ export function pickOfficeBubbles(seated, { stageW = OFFICE_STAGE.width, stageH 
     seatId: entry.seat.id,
     box: officeSeatLabelBox(entry.seat, entry.person?.name, stageW, stageH),
   }));
-  // 자리마다 정해진 방향이 화면 밖으로 나가거나 이름표를 가리면 다음 방향(위→오른쪽→왼쪽→아래)을 시도한다.
-  const roomFor = (seat) => {
-    for (const bubble of [seat.bubble, "up", "right", "left", "down"]) {
+  // 자리마다 정해진 방향이 화면 밖으로 나가거나 이름표를 가리면 다음 방향을 시도한다.
+  const roomFor = (seat, strict) => {
+    for (const bubble of [seat.bubble, "up", "down", "right", "left"]) {
       const box = officeSeatBox({ ...seat, bubble }, stageW, stageH);
       if (box.l < viewX || box.r > viewX + viewW || box.t < viewY || box.b > viewY + viewH) continue;
       if (overlap(box, sign)) continue;
-      if (labels.some((label) => label.seatId !== seat.id && overlap(label.box, box))) continue;
+      // 자기 이름표까지 가리면 안 된다(아래로 여는 말풍선이 이름을 덮는 경우).
+      if (labels.some((label) => overlap(label.box, box))) continue;
+      // strict: 이웃 캐릭터도 가리지 않는 자리만. 모자라면 느슨하게(이름표만 보호) 채운다.
+      if (strict && seated.some((entry) => entry.seat.id !== seat.id && overlap(officeSeatBodyBox(entry.seat, stageW, stageH), box))) continue;
       if (boxes.some((taken) => overlap(taken, box))) continue;
       return { box, bubble };
     }
     return null;
   };
   for (const key of [...groups.keys()].sort((a, b) => a - b)) {
-    const pool = [...groups.get(key)].sort((a, b) => a.index - b.index);
-    while (picked.length < max && pool.length) {
-      const fits = pool.map((item) => ({ ...item, ...roomFor(item.entry.seat) })).filter((item) => item.box);
-      if (!fits.length) break;
-      let best = fits[0];
-      let bestDistance = -1;
-      for (const candidate of fits) {
-        const distance = pickedSeats.length
-          ? Math.min(...pickedSeats.map((seat) => Math.hypot(candidate.entry.seat.x - seat.x, candidate.entry.seat.y - seat.y)))
-          : 1;
-        if (distance > bestDistance) { bestDistance = distance; best = candidate; }
+    for (const strict of [true, false]) {
+      const pool = groups.get(key).map((item) => item).sort((a, b) => a.index - b.index);
+      while (picked.length < max && pool.length) {
+        const fits = pool
+          .filter((item) => !picked.some((pick) => pick.seatId === item.entry.seat.id))
+          .map((item) => ({ ...item, ...roomFor(item.entry.seat, strict) }))
+          .filter((item) => item.box);
+        if (!fits.length) break;
+        let best = fits[0];
+        let bestDistance = -1;
+        for (const candidate of fits) {
+          const distance = pickedSeats.length
+            ? Math.min(...pickedSeats.map((seat) => Math.hypot(candidate.entry.seat.x - seat.x, candidate.entry.seat.y - seat.y)))
+            : 1;
+          if (distance > bestDistance) { bestDistance = distance; best = candidate; }
+        }
+        picked.push({ seatId: best.entry.seat.id, bubble: best.bubble });
+        boxes.push(best.box);
+        pickedSeats.push(best.entry.seat);
       }
-      picked.push({ seatId: best.entry.seat.id, bubble: best.bubble });
-      boxes.push(best.box);
-      pickedSeats.push(best.entry.seat);
-      pool.splice(pool.indexOf(best), 1);
     }
   }
   return picked;

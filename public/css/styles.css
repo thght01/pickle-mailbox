@@ -3396,7 +3396,7 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 .office-seat:hover .office-bubble { display: block; }
 .office-seat .office-bubble::after { display: none; }
 /* 말풍선 방향(자리표 bubble 값): 원탁처럼 가까운 자리는 바깥으로 열어 겹침을 피한다. office-seats.js OFFICE_BUBBLE 과 값을 맞춘다. */
-.office-seat[data-bubble="down"] .office-bubble { top: calc(100% - 10px); bottom: auto; }
+.office-seat[data-bubble="down"] .office-bubble { top: calc(100% + 2px); bottom: auto; }
 .office-seat[data-bubble="left"] .office-bubble { left: auto; right: calc(100% - 4px); top: 50%; bottom: auto; transform: translateY(-50%); }
 .office-seat[data-bubble="right"] .office-bubble { left: calc(100% - 4px); right: auto; top: 50%; bottom: auto; transform: translateY(-50%); }
 
