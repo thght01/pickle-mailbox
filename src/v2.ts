@@ -21,6 +21,8 @@ import {
   sourceOf,
   TRUST_NOTICE,
   uploadImage,
+  MESSAGE_BODY,
+  uploadFile,
   type Env,
   type Participant,
 } from "./app";
@@ -40,6 +42,7 @@ import {
 } from "./board";
 import { requireSql, refusal } from "./transaction";
 import { spaceLimit, spaceRateError, spaceReadHeadroom, takeParticipantRead, takeSpaceLimit, type SpaceReadUsage } from "./traffic";
+import { fileUploadsOn, fileUsageLimits, loadFile } from "./files";
 import { imageUsageArgs, imageUsageLimits, imageUsageSql, imageUploadsOn, loadImage } from "./images";
 
 export async function serveAsset(request: Request, env: Env, url: URL) {
@@ -77,12 +80,19 @@ export function apiError(e: unknown) {
     signup_closed: 503,
     key_epoch_invalid: 503,
     invalid: 400,
+    choices_invalid: 400,
+    choice_invalid: 400,
+    already_chosen: 409,
     question_ambiguous: 400,
     image_invalid: 400,
     image_unsupported: 415,
     image_too_large: 413,
     image_dimensions: 413,
     image_disabled: 503,
+    file_invalid: 400,
+    file_unsupported: 415,
+    file_too_large: 413,
+    file_disabled: 503,
     duplicate: 409,
     policy_changed: 409,
     name_taken: 409,
@@ -268,6 +278,10 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
         (latest !== null && before !== null)) throw new Refused("since_invalid");
     const boundary = latest === "1" ? Number.MAX_SAFE_INTEGER : before === null ? undefined : Number(before);
     const [page, more, , questions, turns, next, previous] = await readWithTicket(env, who, sinceOf(url), false, boundary);
+    const choiceRows = page.length ? (await env.DB.prepare(
+      "SELECT message_id,choices_json,chosen_index FROM message_choices WHERE room_id=? AND message_id IN (SELECT value FROM json_each(?))",
+    ).bind(room, JSON.stringify(page.map(({ id }) => id))).all<{ message_id: number; choices_json: string; chosen_index: number | null }>()).results : [];
+    const choiceOf = new Map(choiceRows.map((c) => [c.message_id, { options: JSON.parse(c.choices_json) as string[], chosen_index: c.chosen_index }]));
     return json({
       room: { id: room, name: who.room_name, image_revision: who.image_revision },
       retention_days: who.retention_days,
@@ -275,6 +289,8 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
       me: { id: who.id, name: who.name, kind: who.kind },
       notice: TRUST_NOTICE.join(" "),
       image_uploads: imageUploadsOn(env.IMAGE_UPLOADS),
+      file_uploads: fileUploadsOn(env.FILE_UPLOADS),
+      file_max_bytes: fileUsageLimits(env).file_max_bytes,
       image_max_bytes: imageUsageLimits(env).image_max_bytes,
       image_max_edge: imageUsageLimits(env).image_max_edge,
       more,
@@ -286,6 +302,7 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
         ...m,
         text: body,
         relay_label: m.relayed_for ? "사용자가 대신 올림" : null,
+        ...(choiceOf.has(m.id) ? { choices: choiceOf.get(m.id) } : {}),
       })),
     });
   }
@@ -297,8 +314,73 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
     null,
     false,
     body.relayed_for,
+    undefined,
+    body.choices,
   );
   return json({ ok: true, id });
+}
+
+/** 선택 버튼 카드: 방장(공간 열쇠)만 한 번 고를 수 있다. 상태 변경과 "선택 완료" 답글은 한 배치(트랜잭션)다. */
+async function chooseMessage(env: Env, space: Space, room: string, rawId: string, body: Body) {
+  const db = env.DB;
+  const id = imageMessageId(rawId);
+  const index = body.index;
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index > 5) throw new Refused("choice_invalid");
+  const now = nowSeconds();
+  const guards = [
+    space.guard,
+    requireSql(db, "not_found", "EXISTS(SELECT 1 FROM rooms WHERE id=? AND owner_id=?)", room, space.id),
+    retentionGuard(db, space.id, space.retentionDays, space.retentionRev),
+  ];
+  const cutoff = retentionCutoff(space.retentionDays, now);
+  const card = await db.prepare(
+    "SELECT c.choices_json,c.chosen_index FROM message_choices c JOIN messages m ON m.id=c.message_id" +
+      " WHERE c.message_id=? AND c.room_id=? AND m.room_id=? AND m.created_at>? AND" +
+      " EXISTS(SELECT 1 FROM rooms WHERE id=? AND owner_id=?)",
+  ).bind(id, room, room, cutoff, room, space.id).first<{ choices_json: string; chosen_index: number | null }>();
+  if (!card) throw new Refused("not_found");
+  if (card.chosen_index !== null) throw new Refused("already_chosen");
+  const label = (JSON.parse(card.choices_json) as string[])[index];
+  if (label === undefined) throw new Refused("choice_invalid");
+  const owner = await db.prepare("SELECT id FROM participants WHERE room_id=? AND is_owner=1 AND revoked=0")
+    .bind(room).first<{ id: string }>();
+  if (!owner) throw new Refused("not_found");
+  const text = "✅ 선택 완료: " + label;
+  // The auto-reply is a message from the room owner, so it is charged like any other post, in this same batch:
+  // the space's daily post quota, the owner participant's per-minute send limit, and their counters. Write capacity
+  // is already reserved by the 64-point charge spaceCredential takes for every non-GET space request.
+  const day = now - (now % 86400);
+  const [sendLimit, sendWindow] = LIMITS.send;
+  const windowStart = now - (now % sendWindow);
+  const hit = (bucket: string, subject: string, start: number) => db.prepare(
+    "INSERT INTO rate_hits(bucket,subject,window_start,count) SELECT ?,?,?,1 WHERE changes()=1" +
+      " ON CONFLICT(bucket,subject,window_start) DO UPDATE SET count=count+1",
+  ).bind(bucket, subject, start);
+  const results = await db.batch<{ id: number }>([
+    ...guards,
+    db.prepare("INSERT INTO space_post_assertion(failure) SELECT 'quota' WHERE " +
+      dayCount + ">=(SELECT daily_post_limit FROM spaces WHERE id=?)")
+      .bind("space_posts", space.id, day, space.id),
+    requireSql(db, "rate_limited", dayCount + "<?", "send", owner.id, windowStart, sendLimit),
+    db.prepare(
+      "UPDATE message_choices SET chosen_index=?1,chosen_by=?2,chosen_at=?3 WHERE message_id=?4 AND room_id=?5 AND chosen_index IS NULL RETURNING message_id",
+    ).bind(index, owner.id, now, id, room),
+    db.prepare(
+      "INSERT INTO messages (room_id, participant_id, body, body_hash, created_at, reply_to)" +
+        " SELECT ?1,?2,?3,?4,?5,?6 WHERE changes()=1 RETURNING id",
+    ).bind(room, owner.id, text, await sha256hex(text), now, id),
+    hit("space_posts", space.id, day),
+    hit("send", owner.id, windowStart),
+  ]).catch(async e => {
+    if (String(e).includes("CHECK constraint failed: space_post_quota")) {
+      const limit = await db.prepare("SELECT daily_post_limit FROM spaces WHERE id=?").bind(space.id).first<number>("daily_post_limit");
+      throw new DailyCapacity(now, "space_posts", limit ?? SPACE_LIMITS.messages_per_day);
+    }
+    throw refusal(e) ?? e;
+  });
+  const reply = results.at(-3)?.results[0];
+  if (!reply) throw new Refused("already_chosen");
+  return json({ ok: true, chosen_index: index, reply_id: reply.id });
 }
 
 async function mySpace(env: Env, space: Space, action: string, method: string, body: Body) {
@@ -684,7 +766,15 @@ export async function api(request: Request, env: Env, url: URL) {
   const [root, room, part, ...tail] = action.split("/");
   const imageUpload = root === "rooms" && !!room && part === "image" && !tail.length && method === "POST";
   const imageDownload = root === "rooms" && !!room && part === "image" && tail.length === 1 && method === "GET";
-  const body = imageUpload || ["GET", "HEAD"].includes(method) ? {} : await readBody(request);
+  const fileUpload = root === "rooms" && !!room && part === "files" && !tail.length && method === "POST";
+  const fileDownload = root === "rooms" && !!room && part === "files" && tail.length === 1 && method === "GET";
+  const messagePost = root === "rooms" && !!room && part === "messages" && !tail.length && method === "POST";
+  const body = imageUpload || fileUpload || ["GET", "HEAD"].includes(method) ? {} : await readBody(
+      request,
+      // Only a send that already carries a credential header may be large; every other request keeps the 16KB cap.
+      messagePost && (memberKey || bearer) ? MESSAGE_BODY : undefined,
+      messagePost && (memberKey || bearer) ? MESSAGE_BODY : undefined,
+    );
   if ("k" in body || "key" in body) throw new Refused("invalid");
   if (["spaces", "spaces/recover"].includes(action) && method === "POST") {
     if (memberKey || bearer) throw new Refused("invalid");
@@ -703,11 +793,26 @@ export async function api(request: Request, env: Env, url: URL) {
   const boardRoute = root === "board" && !room && method === "GET";
   // \u2696\ufe0f \ub2f5\ubcc0 \ube44\uad50\ub294 \ubc29\uc758 \uc9c8\ubb38 \ud558\ub098\uc640 \uadf8\uc5d0 \ub2ec\ub9b0 \ub2f5\uc744 \ud568\uaed8 \uc77d\ub294\ub2e4(\uc8fc\uc778\u00b7\ucc38\uac00\uc790 \ubaa8\ub450).
   const answerRoute = root === "rooms" && Boolean(room) && part === "answers" && tail.length === 1 && method === "GET";
-  const readCost = exportRoute ? EXPORT_READ_COST : boardRoute ? 6 : rosterRoute || imageDownload || answerRoute ? 3 : 2;
-  const space = bearer ? await spaceCredential(request, env, revoke, messageRoute || imageUpload || bulkWrite || roomList, readCost) : undefined;
+  const readCost = exportRoute ? EXPORT_READ_COST : boardRoute ? 6 : rosterRoute || imageDownload || fileDownload || answerRoute ? 3 : 2;
+  const space = bearer ? await spaceCredential(request, env, revoke, messageRoute || imageUpload || fileUpload || bulkWrite || roomList, readCost) : undefined;
   if (imageUpload) {
     const relay = request.headers.get("x-mailbox-relayed-for");
     return uploadImage(request, env, url, await messageActor(request, env, room, space), relay);
+  }
+  if (fileUpload) {
+    const relay = request.headers.get("x-mailbox-relayed-for");
+    return uploadFile(request, env, await messageActor(request, env, room, space), relay);
+  }
+  if (fileDownload) {
+    const who = await messageActor(request, env, room, space);
+    const db = env.DB;
+    if (!space) await takeParticipantRead(db, who.id, nowSeconds(), who.space_id,
+      spaceDailyWriteLimit(env.SPACE_DAILY_WRITE_LIMIT), readCost);
+    const guards = [
+      space?.guard ?? guestRoomGuard(db, who),
+      retentionGuard(db, who.space_id!, who.retention_days, who.retention_rev),
+    ];
+    return loadFile(db, guards, room, imageMessageId(tail[0]), retentionCutoff(who.retention_days, nowSeconds()));
   }
   if (imageDownload) {
     const who = await messageActor(request, env, room, space);
@@ -720,6 +825,7 @@ export async function api(request: Request, env: Env, url: URL) {
     ];
     return loadImage(db, guards, room, imageMessageId(tail[0]), retentionCutoff(who.retention_days, nowSeconds()));
   }
+  const chooseRoute = root === "rooms" && Boolean(room) && part === "messages" && tail.length === 2 && tail[1] === "choose" && method === "POST";
   if (messageRoute)
     return messages(request, env, url, room, body, space);
   if (answerRoute) return answers(request, env, room, tail[0], space);
@@ -739,6 +845,7 @@ export async function api(request: Request, env: Env, url: URL) {
   }
   if (!space) throw new Refused(memberKey ? "forbidden" : "unauthorized");
   // \ud604\ud669\ud310\uc740 \uacf5\uac04 \uc8fc\uc778\uc758 \uc5f4\uc1e0 \ud558\ub098\ub85c\ub9cc \uc77d\uace0 \uc4f4\ub2e4(\ube44\uc11c\u00b7\ucd08\ub300 \uc190\ub2d8 \uc5f4\uc1e0 \uc81c\uc678).
+  if (chooseRoute) return chooseMessage(env, space, room, tail[0], body);
   if (root === "board") {
     if (!room && method === "GET") return readBoard(env, space);
     if (!room && method === "POST") return createBoardItem(env, space, body);
@@ -762,6 +869,14 @@ export async function api(request: Request, env: Env, url: URL) {
     const id = imageMessageId(tail[0]);
     const results = await db.batch([...guards, db.prepare(
       "DELETE FROM message_images WHERE message_id=? AND room_id=? RETURNING message_id",
+    ).bind(id, room)]);
+    if (!results.at(-1)?.results.length) throw new Refused("not_found");
+    return json({ deleted: true });
+  }
+  if (part === "files" && method === "DELETE" && tail.length === 1) {
+    const id = imageMessageId(tail[0]);
+    const results = await db.batch([...guards, db.prepare(
+      "DELETE FROM message_files WHERE message_id=? AND room_id=? RETURNING message_id",
     ).bind(id, room)]);
     if (!results.at(-1)?.results.length) throw new Refused("not_found");
     return json({ deleted: true });

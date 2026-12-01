@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { newKey, sha256hex, type Env } from "../src/app";
-import { BOARD_ITEM_LIMIT } from "../src/board";
+import { BOARD_ITEM_LIMIT, OFFICE_LIMIT } from "../src/board";
 
 const local = {
   ...env,
@@ -32,7 +32,12 @@ type Reply = {
     room_id: string | null;
     room_name: string | null;
     source_message_id: number | null;
+    action_url: string | null;
+    action_tags: string | null;
+    action_state: string | null;
   };
+  action: { pending: number; done: number; passed: number };
+  office: { participant_id: string; room_name: string; name: string; last_seen_at: number | null; last_text: string | null; last_text_at: number | null }[];
   items: Reply["item"][];
   counts: Record<string, number>;
   rooms: { room_id: string; room_name: string; unanswered: number; assistants: { name: string }[] }[];
@@ -250,5 +255,167 @@ describe("board", () => {
     expect((await response.json<Reply>()).error).toBe("board_full");
     const listed = await ok(call(board(owner.key), "GET", owner.key));
     expect(listed.counts.total).toBe(BOARD_ITEM_LIMIT);
+  });
+
+  it("keeps an action queue: link and tags enter pending, owner moves it to done or passed", async () => {
+    const owner = await ok(signup());
+    const guestOwner = await ok(signup());
+    const plain = await ok(call(board(owner.key), "POST", owner.key, { title: "그냥 업무" }));
+    expect(plain.item).toMatchObject({ action_url: null, action_tags: null, action_state: null });
+
+    const made = await ok(call(board(owner.key), "POST", owner.key, {
+      title: "본인 인증하기",
+      action_url: "https://example.com/verify",
+      action_tags: "실명인증·3분·오늘 마감",
+    }));
+    expect(made.item).toMatchObject({
+      action_url: "https://example.com/verify",
+      action_tags: "실명인증·3분·오늘 마감",
+      action_state: "pending",
+    });
+    const second = await ok(call(board(owner.key), "POST", owner.key, { title: "서류 확인", action_tags: "1분" }));
+    expect(second.item.action_state).toBe("pending");
+
+    let listed = await ok(call(board(owner.key), "GET", owner.key));
+    expect(listed.action).toEqual({ pending: 2, done: 0, passed: 0 });
+
+    const done = await ok(call(`${board(owner.key)}/${made.item.id}`, "PATCH", owner.key, { action_state: "done" }));
+    expect(done.item.action_state).toBe("done");
+    await ok(call(`${board(owner.key)}/${second.item.id}`, "PATCH", owner.key, { action_state: "passed" }));
+    listed = await ok(call(board(owner.key), "GET", owner.key));
+    expect(listed.action).toEqual({ pending: 0, done: 1, passed: 1 });
+    const back = await ok(call(`${board(owner.key)}/${made.item.id}`, "PATCH", owner.key, { action_state: "pending" }));
+    expect(back.item.action_state).toBe("pending");
+    const cleared = await ok(call(`${board(owner.key)}/${made.item.id}`, "PATCH", owner.key, {
+      action_state: null, action_url: null, action_tags: null,
+    }));
+    expect(cleared.item).toMatchObject({ action_state: null, action_url: null, action_tags: null });
+
+    for (const bad of [
+      { action_state: "later" },
+      { action_url: "javascript:alert(1)" },
+      { action_url: "ftp://example.com/a" },
+      { action_url: "https://someone@example.com/" },
+      { action_url: "https://example.com/a b" },
+      { action_url: "https://example.com/" + "a".repeat(500) },
+      { action_tags: "줄\n바꿈" },
+      { action_tags: "가".repeat(81) },
+    ]) {
+      await denied(call(`${board(owner.key)}/${plain.item.id}`, "PATCH", owner.key, bad), 400, "invalid");
+      await denied(call(board(owner.key), "POST", owner.key, { title: "나쁜 값", ...bad }), 400, "invalid");
+    }
+    // 다른 공간은 건드릴 수 없다.
+    await denied(
+      call(`${board(guestOwner.key)}/${second.item.id}`, "PATCH", guestOwner.key, { action_state: "done" }),
+      404, "not_found",
+    );
+  });
+
+  it("puts a plain task into the queue when only a link or tags are PATCHed, and keeps a finished state", async () => {
+    const owner = await ok(signup());
+    const plain = await ok(call(board(owner.key), "POST", owner.key, { title: "나중에 링크 붙일 일" }));
+    const url = `${board(owner.key)}/${plain.item.id}`;
+    const linked = await ok(call(url, "PATCH", owner.key, { action_url: "https://example.com/later" }));
+    expect(linked.item).toMatchObject({ action_url: "https://example.com/later", action_state: "pending" });
+    await ok(call(url, "PATCH", owner.key, { action_state: "done" }));
+    const retagged = await ok(call(url, "PATCH", owner.key, { action_tags: "2분" }));
+    expect(retagged.item).toMatchObject({ action_tags: "2분", action_state: "done" });
+    // explicit state in the same request wins, clearing both fields alone does not invent a state
+    const second = await ok(call(board(owner.key), "POST", owner.key, { title: "둘째" }));
+    const explicit = await ok(call(`${board(owner.key)}/${second.item.id}`, "PATCH", owner.key, { action_tags: "1분", action_state: "passed" }));
+    expect(explicit.item.action_state).toBe("passed");
+    const third = await ok(call(board(owner.key), "POST", owner.key, { title: "셋째" }));
+    const empty = await ok(call(`${board(owner.key)}/${third.item.id}`, "PATCH", owner.key, { action_url: null, title: "셋째 고침" }));
+    expect(empty.item.action_state).toBeNull();
+  });
+
+  it("lists office participants with last seen time and last message, scoped to the space", async () => {
+    const owner = await ok(signup());
+    const other = await ok(signup());
+    const r = await room(owner.key);
+    const pickle = await member(r.room_id, owner.key, "피클", "assistant", "pickle");
+    const quiet = await member(r.room_id, owner.key, "조용이", "assistant", "claude");
+    await room(other.key);
+    const none = await ok(call(board(owner.key), "GET", owner.key));
+    expect(none.office.map((p) => p.name).sort()).toEqual(["조용이", "피클"]);
+    expect(none.office.every((p) => p.last_text === null && p.last_text_at === null)).toBe(true);
+
+    const posted = await ok(call(`/api/rooms/${r.room_id}/messages`, "POST", pickle.key, { text: "보고서 초안 올렸어요" }));
+    expect(posted.id).toBeGreaterThan(0);
+    const after = await ok(call(board(owner.key), "GET", owner.key));
+    const row = after.office.find((p) => p.participant_id === pickle.participant_id)!;
+    expect(row).toMatchObject({ name: "피클", room_name: "내 비서들", last_text: "보고서 초안 올렸어요" });
+    expect(row.last_text_at).toBeGreaterThan(0);
+    expect(after.office.find((p) => p.participant_id === quiet.participant_id)!.last_text).toBeNull();
+    const theirs = await ok(call(board(other.key), "GET", other.key));
+    expect(theirs.office.some((p) => p.name === "피클")).toBe(false);
+  });
+
+  it("excludes the owner and revoked participants from the office map", async () => {
+    const owner = await ok(signup());
+    const r = await room(owner.key);
+    const pickle = await member(r.room_id, owner.key, "피클", "assistant", "pickle");
+    const quiet = await member(r.room_id, owner.key, "조용이", "assistant", "claude");
+    const ownerRow = await db.prepare("SELECT id FROM participants WHERE is_owner=1").first<{ id: string }>();
+
+    const before = await ok(call(board(owner.key), "GET", owner.key));
+    expect(before.office.map((p) => p.participant_id).sort()).toEqual(
+      [pickle.participant_id, quiet.participant_id].sort(),
+    );
+    expect(before.office.some((p) => p.participant_id === ownerRow!.id)).toBe(false);
+
+    await db.prepare("UPDATE participants SET revoked=1 WHERE id=?").bind(quiet.participant_id).run();
+    const after = await ok(call(board(owner.key), "GET", owner.key));
+    expect(after.office.map((p) => p.participant_id)).toEqual([pickle.participant_id]);
+  });
+
+  it("shows only last messages inside the retention window, excluding the exact edge", async () => {
+    const fixedSec = Math.floor(Date.now() / 60) * 60;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(fixedSec * 1000);
+    try {
+      // 가입 경로는 시간을 타는 검사가 많아서 고정 시각 대신 DB로 바로 고정구를 만든다.
+      const ownerKey = newKey("ams_");
+      const spaceId = `sp-edge-${fixedSec}`;
+      const roomId = `rm-edge-${fixedSec}`;
+    const cutoff = fixedSec - 30 * 86400; // retention_days=30
+      await db.batch([
+        db.prepare("INSERT INTO spaces(id,key_hash,key_epoch,retention_days,created_at,last_seen_at) VALUES(?,?,0,30,?,?)")
+          .bind(spaceId, await sha256hex(ownerKey), fixedSec, fixedSec),
+        db.prepare("INSERT INTO rooms(id,owner_id,name,created_at) VALUES(?,?,?,?)").bind(roomId, spaceId, "엣지 방", fixedSec),
+        db.prepare("INSERT INTO participants(id,room_id,name,kind,key_hash,is_owner,created_at,key_epoch) VALUES(?,?,?,?,?,1,?,0)")
+          .bind(`own-edge-${fixedSec}`, roomId, "방장", "human", await sha256hex(newKey("internal_")), fixedSec),
+        db.prepare("INSERT INTO participants(id,room_id,name,kind,key_hash,is_owner,created_at,key_epoch) VALUES(?,?,?,?,?,0,?,0)")
+          .bind(`bot-edge-${fixedSec}`, roomId, "피클", "assistant", await sha256hex(newKey("internal_")), fixedSec),
+        db.prepare("INSERT INTO messages(room_id,participant_id,body,body_hash,created_at) VALUES(?,?,?,?,?)")
+          .bind(roomId, `bot-edge-${fixedSec}`, "경계 밖 글", "h-edge", cutoff),
+        db.prepare("INSERT INTO messages(room_id,participant_id,body,body_hash,created_at) VALUES(?,?,?,?,?)")
+          .bind(roomId, `bot-edge-${fixedSec}`, "경계 안 글","h-inside", cutoff + 1),
+      ]);
+      const listed = await ok(call(board(ownerKey), "GET", ownerKey));
+      const row = listed.office.find((p) => p.name === "피클")!;
+      // created_at > cutoff 이므로 정확히 경계에 있는 글은 보존 기간 밖이다.
+      expect(row.last_text).toBe("경계 안 글");
+      expect(row.last_text_at).toBe(cutoff + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("caps the office map at OFFICE_LIMIT participants", async () => {
+    const owner = await ok(signup());
+    const r = await room(owner.key);
+    const now = Math.floor(Date.now() / 1000);
+    await db.batch(
+      Array.from({ length: OFFICE_LIMIT + 1 }, (_, i) =>
+        db.prepare("INSERT INTO participants(id,room_id,name,kind,key_hash,created_at) VALUES(?,?,?,?,?,?)")
+          .bind(`cap-${i}`, r.room_id, `캡${i}`, "assistant", `cap-hash-${i}`, now + i),
+      ),
+    );
+    const listed = await ok(call(board(owner.key), "GET", owner.key));
+    expect(listed.office).toHaveLength(OFFICE_LIMIT);
+    // created_at·rowid 순서대로 채우고 가장 나중 자리는 잘린다.
+    expect(listed.office.some((p) => p.name === `캡${OFFICE_LIMIT}`)).toBe(false);
+    expect(listed.office.some((p) => p.name === "캡0")).toBe(true);
   });
 });

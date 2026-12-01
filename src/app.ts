@@ -13,7 +13,7 @@ import { api, apiError, serveAsset } from "./v2";
 import { mcpFailure, mcpRoute } from "./mcp";
 import { recordKeyIssuance } from "./key-issuance";
 import { assistantText, humanLink, manualGuide } from "./guide";
-import { cleanName, cleanText, isPreviewBot, LIMITS, Refused } from "./policy";
+import { cleanChoices, cleanName, cleanText, isPreviewBot, LIMITS, Refused } from "./policy";
 import {
   decorateQuestionStates, hasRelay, questionContext, questionStates, RELAY_ROWS, relayTurns,
   routeQuestion, safeExcerpt, type QuestionState, type RelayTurn,
@@ -25,11 +25,16 @@ import {
   attachImageSummary, imageBudget, imageDigest, imageLimit, ImageLimit, IMAGE_SUMMARY_SQL,
   IMAGE_WRITE_RESERVE, imageUploadsOn, imageUsageLimits, loadImage, saveImage, type ImageSettings,
 } from "./images";
+import {
+  attachFileSummary, FileLimit, fileBudget, fileDigest, fileLimit, FILE_SUMMARY_SQL, FILE_WRITE_RESERVE, fileUploadsOn,
+  fileUsageLimits, inspectFile, readFileInput, decodedFilename, saveFile, type FileData, type FileSettings,
+} from "./files";
 
-export interface Env extends ImageSettings {
+export interface Env extends ImageSettings, FileSettings {
   DB: D1Database;
   ASSETS?: Fetcher;
   IMAGE_UPLOADS?: string;
+  FILE_UPLOADS?: string;
   SIGNUP_OPEN?: string;
   SPACE_DAILY_WRITE_LIMIT?: string;
   TURNSTILE_SITEKEY?: string;
@@ -51,6 +56,8 @@ export const TICKET_SECONDS = 30 * 60;
 const TICKETS_PER_PARTICIPANT = 5;
 const DUPLICATE_WINDOW = 10 * 60;
 const MAX_BODY = 16 * 1024;
+/** Message-send JSON: 64KB of text plus JSON escaping (quotes, backslashes, newlines can double it) and fields. */
+export const MESSAGE_BODY = 160 * 1024;
 const MAX_URL = 16 * 1024; // Cloudflare refuses longer URLs before the Worker anyway
 
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -81,6 +88,9 @@ const STATUS: Record<string, number> = {
   ticket_invalid: 409,
   duplicate: 409,
   reply_to_invalid: 400,
+  choices_invalid: 400,
+  choice_invalid: 400,
+  already_chosen: 409,
   since_invalid: 400,
   key_conflict: 400,
   name_invalid: 400,
@@ -98,6 +108,10 @@ const STATUS: Record<string, number> = {
   image_too_large: 413,
   image_dimensions: 413,
   image_disabled: 503,
+  file_invalid: 400,
+  file_unsupported: 415,
+  file_too_large: 413,
+  file_disabled: 503,
   internal: 500,
 };
 
@@ -107,13 +121,16 @@ export const HINT: Record<string, string> = {
   preview_refused: "링크 미리보기 요청은 받지 않습니다.",
   rate_limited: "요청이 너무 잦습니다. 잠시 뒤에 다시 하세요.",
   text_missing: "보낼 본문(text)이 없습니다.",
-  text_too_long: "본문은 2000자까지입니다.",
+  text_too_long: "본문은 15,000자까지입니다.",
   text_invalid: "본문에 쓸 수 없는 문자가 있습니다.",
   text_sensitive: "비밀번호·인증번호·키처럼 보이는 내용은 보낼 수 없습니다.",
   ticket_missing: "GET으로 쓸 때는 방을 먼저 읽고 c(확인값)를 붙여야 합니다.",
   ticket_invalid: "확인값이 없거나 이미 썼거나 30분이 지났습니다. 방을 다시 읽으세요.",
   duplicate: "같은 내용을 방금 보냈습니다.",
   reply_to_invalid: "reply_to는 이 방에 있는 글 번호여야 합니다.",
+  choices_invalid: "choices는 60자 이하 글자 1~6개의 배열이어야 하며 HTML 태그는 쓸 수 없습니다.",
+  choice_invalid: "고를 수 있는 번호가 아닙니다.",
+  already_chosen: "이미 선택이 끝난 글입니다.",
   since_invalid: "since는 0 이상의 글 번호여야 합니다.",
   key_conflict: "키는 한 곳에 한 번만 보내야 합니다.",
   key_epoch_invalid: "서버의 키 세대 설정(KEY_EPOCH)이 없거나 잘못됐습니다. 운영자가 고칠 때까지 키를 쓸 수 없습니다.",
@@ -190,7 +207,9 @@ const WHEN = new Intl.DateTimeFormat("sv-SE", {
 const when = (epoch: number) => WHEN.format(new Date(epoch * 1000));
 const kindLabel = (kind: string) => (kind === "human" ? "사람" : "비서");
 
-export async function readBody(request: Request, maximum = MAX_BODY): Promise<Record<string, unknown>> {
+export async function readBody(
+  request: Request, maximum = MAX_BODY, plain = Math.min(maximum, MAX_BODY),
+): Promise<Record<string, unknown>> {
   const declared = request.headers.get("content-length");
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maximum)) {
     throw new Refused("body_too_large");
@@ -224,7 +243,7 @@ export async function readBody(request: Request, maximum = MAX_BODY): Promise<Re
   }
   const kind = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (kind === "application/x-www-form-urlencoded") {
-    if (size > MAX_BODY) throw new Refused("body_too_large");
+    if (size > plain) throw new Refused("body_too_large");
     return Object.fromEntries(new URLSearchParams(text));
   }
   let data: unknown;
@@ -234,7 +253,7 @@ export async function readBody(request: Request, maximum = MAX_BODY): Promise<Re
     throw new Refused("bad_request");
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) throw new Refused("bad_request");
-  if (size > MAX_BODY && !Object.hasOwn(data, "image_base64")) throw new Refused("body_too_large");
+  if (size > plain && !Object.hasOwn(data, "image_base64")) throw new Refused("body_too_large");
   return data as Record<string, unknown>;
 }
 
@@ -499,17 +518,17 @@ export async function readWithTicket(
       " COALESCE(a.kind,p.kind) AS sender_kind,COALESCE(a.ai_type,p.ai_type) AS ai_type," +
       " (m.question_route IS NOT NULL OR m.reply_to IS NOT NULL OR" +
       " EXISTS(SELECT 1 FROM question_targets t WHERE t.question_id=m.id)) AS question_related," +
-      " m.participant_id,m.relayed_for,m.body,m.created_at,m.reply_to," + IMAGE_SUMMARY_SQL + " FROM scanned_range" +
+      " m.participant_id,m.relayed_for,m.body,m.created_at,m.reply_to," + IMAGE_SUMMARY_SQL + "," + FILE_SUMMARY_SQL + " FROM scanned_range" +
       " LEFT JOIN retained h ON 1 LEFT JOIN messages m ON m.id=h.id" +
-      " LEFT JOIN message_images i ON i.message_id=m.id" +
+      " LEFT JOIN message_images i ON i.message_id=m.id LEFT JOIN message_files f ON f.message_id=m.id" +
       " LEFT JOIN participants p ON p.id=m.participant_id LEFT JOIN participants a ON a.id=m.relayed_for" +
       " WHERE " + STILL_VALID + " ORDER BY m.id",
   )
     .bind(who.id, who.key_hash, who.key_epoch, who.room_id, start, cutoff, ...(seek ? [now] : []))
-    .all<Message & Parameters<typeof attachImageSummary>[0] & { scanned_count: number; scan_end: number; latest_id: number | null; question_related: number }>();
+    .all<Message & Parameters<typeof attachImageSummary>[0] & Parameters<typeof attachFileSummary>[0] & { scanned_count: number; scan_end: number; latest_id: number | null; question_related: number }>();
   const info = results[0];
   const messages = results.filter(({ id }) => id !== null)
-    .map(({ scanned_count, scan_end, latest_id, ...message }) => attachImageSummary(message));
+    .map(({ scanned_count, scan_end, latest_id, ...message }) => attachFileSummary(attachImageSummary(message)));
   const forward = historyWindow(messages, info?.scanned_count ?? 0, info?.scan_end ?? start, start, size);
   const selected = backward ? messages.slice(-size) : forward.page;
   const previous = backward && info && info.scanned_count > size ?
@@ -674,6 +693,8 @@ export async function sendMessage(
   requireTicket: boolean,
   relay: unknown = null,
   upload?: () => Promise<ImageData> | ImageData,
+  choices?: unknown,
+  fileUpload?: () => Promise<FileData> | FileData,
 ): Promise<number> {
   if (await exhausted(env, "send", who.id) ||
       (!who.space_guard && await exhausted(env, "send_day", who.id)))
@@ -685,7 +706,10 @@ export async function sendMessage(
   const now = nowSeconds();
   let reusable: boolean;
   let image: ImageData | undefined;
+  let choiceList: string[] | null = null;
+  let file: FileData | undefined;
   try {
+    choiceList = cleanChoices(choices);
     if (relay != null && !who.space_guard) throw new Refused("forbidden");
     if (relay != null && typeof relay !== "string") throw new Refused("invalid");
     relayedFor = relay ?? null;
@@ -695,7 +719,14 @@ export async function sendMessage(
       if (await exhausted(env, "image_upload", who.id)) throw new ImageLimit("participant_minute");
       image = await upload();
     }
-    body = image && (text == null || typeof text === "string" && !text.trim()) ? "" : cleanText(text);
+    if (fileUpload) {
+      if (upload) throw new Refused("invalid");
+      if (!fileUploadsOn(env.FILE_UPLOADS)) throw new Refused("file_disabled");
+      if (who.kind === "assistant" && who.delivery !== "header") throw new Refused("file_unsupported");
+      if (await exhausted(env, "file_upload", who.id)) throw new FileLimit("participant_minute");
+      file = await fileUpload();
+    }
+    body = (image || file) && (text == null || typeof text === "string" && !text.trim()) ? "" : cleanText(text);
     if (who.space_id && new TextEncoder().encode(body).length > SPACE_LIMITS.message_bytes)
       throw new Refused("text_too_long");
     replyTo = replyId(reply);
@@ -713,8 +744,10 @@ export async function sendMessage(
   }
   const route = targets.length ? JSON.stringify(targets) : null;
   const imageSha = image && await imageDigest(image.data);
+  const fileSha = file && await fileDigest(file.data);
   // Two different displayed authors may legitimately share an attachment.
-  const digest = await sha256hex(imageSha ? "image:" + imageSha + "\0" + (relayedFor ?? "") + "\0" + body : body);
+  const digest = await sha256hex(imageSha ? "image:" + imageSha + "\0" + (relayedFor ?? "") + "\0" + body
+    : fileSha ? "file:" + fileSha + "\0" + (relayedFor ?? "") + "\0" + body : body);
   const ticketHash = ticket && !reusable ? await sha256hex(ticket) : "";
   const cutoff = retentionCutoff(who.retention_days, now);
   const ticketRule = requireTicket && !reusable
@@ -749,8 +782,10 @@ export async function sendMessage(
     reusable ? who.ticket_generation : null,
   );
   const day = now - (now % 86400);
-  const sendCost = 28 + targets.length * 8 + (image ? IMAGE_WRITE_RESERVE : 0);
+  const sendCost = 28 + targets.length * 8 + (choiceList ? 8 : 0) + (image ? IMAGE_WRITE_RESERVE : 0) +
+    (file ? FILE_WRITE_RESERVE : 0);
   const attachment = image && imageBudget(env.DB, who.room_owner, who.id, image.data.length, now, imageUsageLimits(env));
+  const stored = file && fileBudget(env.DB, who.room_owner, who.id, file.data.length, now, fileUsageLimits(env));
   const { guards: statements, updates } = sendAdmission(env, who, now, day, sendCost);
   if (who.space_id) {
     statements.push(retentionGuard(env.DB, who.space_id, who.retention_days, who.retention_rev));
@@ -768,10 +803,15 @@ export async function sendMessage(
       " AND p.room_id=? AND p.kind='assistant' AND p.revoked=0)=?",
       route, who.room_id, targets.length));
   }
-  statements.push(...(attachment?.checks ?? []), ...updates);
+  statements.push(...(attachment?.checks ?? []), ...(stored?.checks ?? []), ...updates);
   const insertIndex = statements.length;
   statements.push(insert);
+  // Directly after the message insert, so changes()/last_insert_rowid() still describe that insert.
+  if (choiceList) statements.push(env.DB.prepare(
+    "INSERT INTO message_choices(message_id,room_id,choices_json) SELECT last_insert_rowid(),?,? WHERE changes()=1",
+  ).bind(who.room_id, JSON.stringify(choiceList)));
   if (attachment && image) statements.push(saveImage(env.DB, who.room_id, who.room_owner, image, imageSha!, now), ...attachment.hits);
+  if (stored && file) statements.push(saveFile(env.DB, who.room_id, who.room_owner, file, fileSha!, now), ...stored.hits);
   if (requireTicket) {
     // changes() is the row count of the INSERT just above, inside the same transaction
     statements.push(
@@ -795,7 +835,7 @@ export async function sendMessage(
         .bind(who.space_id).first<number>("daily_post_limit");
       throw new DailyCapacity(now, "space_posts", limit ?? SPACE_LIMITS.messages_per_day);
     }
-    const reason = imageLimit(e) ?? refusal(e);
+    const reason = imageLimit(e) ?? fileLimit(e) ?? refusal(e);
     if (reason?.code === "not_found") return refuseSendAttempt(env, who, reason);
     throw reason ?? e;
   }
@@ -878,6 +918,18 @@ export function sinceOf(url: URL): number | null {
   if (raw === null || raw === "") return null;
   if (!/^\d{1,15}$/.test(raw)) throw new Refused("since_invalid");
   return Number(raw);
+}
+
+export async function uploadFile(
+  request: Request, env: Env, who: Participant, relay: string | null = null,
+) {
+  const caption = request.headers.get("x-mailbox-text");
+  const name = decodedFilename(request.headers.get("x-mailbox-filename"));
+  const { file_max_bytes: maximum } = fileUsageLimits(env);
+  const id = await sendMessage(env, who, caption === null ? null : decodedCaption(caption),
+    null, null, false, relay, undefined, undefined,
+    async () => inspectFile(request.headers.get("content-type"), name, await readFileInput(request, maximum), maximum));
+  return json({ ok: true, id });
 }
 
 export function imageMessageId(value: string) {
@@ -988,7 +1040,11 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
       const { image_max_bytes: maximum, image_max_edge: maximumEdge } = imageUsageLimits(env);
       const canUpload = whoFromHeader && imageUploadsOn(env.IMAGE_UPLOADS) &&
         (whoFromHeader.kind !== "assistant" || whoFromHeader.delivery === "header");
-      const data = await readBody(request, canUpload ? imageJsonLimit(maximum) : MAX_BODY);
+      // Only a send with a credential header (already authenticated above) may be large. A key in the body is read
+      // before anyone is authenticated, so that legacy shape keeps the small cap. GET /send puts the text in the URL
+      // and stays short-only: MAX_URL (16KB, Cloudflare's own limit) bounds it, about 1,800 Korean characters.
+      const data = !header ? await readBody(request)
+        : await readBody(request, canUpload ? Math.max(imageJsonLimit(maximum), MESSAGE_BODY) : MESSAGE_BODY, MESSAGE_BODY);
       const who = whoFromHeader ?? await authenticate(env, request, roomId, keyFrom(request, url, data.k), "send");
       if (header && data.k != null) throw new Refused("key_conflict");
       const image = Object.hasOwn(data, "image_base64") || Object.hasOwn(data, "image_type");
@@ -1252,6 +1308,9 @@ async function handleRequest(request: Request, env: Env, url: URL): Promise<Resp
     }
     if (/exceeded D1.s free tier daily row (?:read|write) limit|SQLITE_FULL/i.test(String(e))) {
       return dailyCapacityResponse(new DailyCapacity(), plainError);
+    }
+    if (refused?.code === "file_too_large") {
+      return json({ error: refused.code, file_max_bytes: fileUsageLimits(env).file_max_bytes }, 413);
     }
     if (refused?.code === "image_too_large" || refused?.code === "image_dimensions") {
       const { image_max_bytes, image_max_edge } = imageUsageLimits(env);

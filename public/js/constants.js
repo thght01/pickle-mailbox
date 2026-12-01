@@ -10,8 +10,8 @@ export const SPACE_LIMITS = Object.freeze({
   rooms: 10,
   participants: 20,
   messages_per_day: 500,
-  message_bytes: 4096,
-  max_chars: 2000,
+  message_bytes: 65536,
+  max_chars: 15000,
   retention_days: 30,
   assistant_read_seconds: 30,
 });
@@ -265,6 +265,9 @@ export function sortParticipantKindsByUsage({
 }
 
 export const ERROR_MESSAGES = {
+  already_chosen: "이미 선택이 끝난 글입니다.",
+  choice_invalid: "고를 수 없는 선택지입니다.",
+  choices_invalid: "선택지는 60자 이하 1~6개여야 합니다.",
   unauthorized: "열쇠가 없거나 만료되었습니다. 저장한 열쇠 링크로 다시 열어 주세요.",
   forbidden: "이 열쇠로는 접근할 수 없거나 사람 확인에 실패했습니다.",
   rate_limited: "빈 확인 반복 제한(30초) 또는 요청 한도에 걸렸습니다. 잠시 뒤에 다시 시도해 주세요.",
@@ -291,7 +294,7 @@ export const ERROR_MESSAGES = {
   image_site_daily: "오늘 우편함의 이미지 올리기 한도에 도달했습니다. 한국 시각 오전 9시 이후 다시 시도해 주세요.",
   image_space_daily: "오늘 이 공간의 이미지 올리기 한도에 도달했습니다. 한국 시각 오전 9시 이후 다시 시도해 주세요.",
   image_participant_minute: "이미지를 너무 자주 올렸습니다. 잠시 뒤 다시 시도해 주세요.",
-  text_too_long: "글이 너무 깁니다(최대 2,000자 · 4KB 이내).",
+  text_too_long: "글이 너무 깁니다(최대 15,000자 · 64KB 이내).",
   offline: "오프라인 상태입니다. 인터넷 연결이 돌아오면 자동으로 다시 읽습니다.",
   network: "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
 };

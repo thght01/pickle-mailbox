@@ -96,6 +96,7 @@ export const roomDeletionCost = `(WITH history AS MATERIALIZED (
   +8*(SELECT count(*) FROM (SELECT 1 FROM history h CROSS JOIN question_targets t ON t.question_id=h.id LIMIT ${DELETE_SCAN}))
   +8*(SELECT count(*) FROM (SELECT 1 FROM history h CROSS JOIN question_targets t ON t.reply_id=h.id LIMIT ${DELETE_SCAN}))
   +12*(SELECT count(*) FROM history h CROSS JOIN message_images i ON i.message_id=h.id)
+  +12*(SELECT count(*) FROM history h CROSS JOIN message_files f ON f.message_id=h.id)
   +16*(SELECT count(*) FROM participants WHERE room_id=?)
   +8*(SELECT count(*) FROM participants p CROSS JOIN send_tickets t ON t.participant_id=p.id WHERE p.room_id=?) END)`;
 
