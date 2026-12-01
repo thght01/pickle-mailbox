@@ -3229,35 +3229,15 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 
 /* 오피스 맵 */
 .office-body { display: flex; flex-direction: column; }
+/* 지도 바깥 바닥: 무대 그림이 없을 때만 보이는 테두리 여백이다(테마 색을 따르므로 다크 모드에서도 흰 격자가 남지 않는다). */
 .office-floor {
-  flex: 1;
-  min-height: 320px;
-  padding: var(--sp-4);
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: var(--sp-3);
   border-radius: var(--radius);
-  /* 맨 위 층: public/img/office-bg.png (없으면 건너뜀). 아래 층: 기본 바닥 */
-  background-image:
-    linear-gradient(90deg, rgba(0,0,0,.05) 1px, transparent 1px),
-    linear-gradient(rgba(0,0,0,.05) 1px, transparent 1px),
-    linear-gradient(135deg, #e9efe6, #dfe8dd);
-  background-size: 48px 48px, 48px 48px, auto;
-  background-position: center;
+  background: var(--surface-subtle);
   border: 1px solid var(--line);
-  overflow: auto;
-}
-.office-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--sp-5, 24px) var(--sp-3);
-  align-items: end;
-  padding-top: 8px;
-}
-.office-desk {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  text-align: center;
+  overflow: hidden;
 }
 .office-bubble {
   position: relative;
@@ -3287,15 +3267,11 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   transform: translateX(-50%) rotate(45deg);
 }
 .office-bubble-line { color: var(--muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.office-desk[data-state="working"] .office-bubble-state { color: var(--success, #2a7); }
-.office-desk[data-state="review"] .office-bubble-state { color: var(--danger, #c53); }
-.office-desk[data-state="resting"] { opacity: .75; }
 .office-name { font-weight: 600; font-size: var(--fs-13); overflow-wrap: anywhere; }
-.office-footer { position: sticky; bottom: 0; padding: var(--sp-3) 0 0; }
 .board-action-card .board-card-actions .mini-action-btn { border: 1px solid var(--line); padding: 6px 12px; }
 .board-action-done { background: var(--accent); color: #fff; border-color: transparent !important; }
 
-/* 16:9 오피스 무대 (넓은 화면). 좁은 화면은 아래 책상 목록(.office-grid)을 쓴다. */
+/* 16:9 오피스 무대 — 넓은 화면·좁은 화면 모두 같은 2.5D 지도를 쓴다. 좁은 화면은 아래 @media 에서 글자·여백만 줄인다. */
 .office-stage {
   position: relative;
   width: 100%;
@@ -3348,28 +3324,52 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   z-index: 2;
 }
 .office-seat .office-bubble-line { -webkit-line-clamp: 1; }
+/* 이름 라벨: 2.5D 그림 위에서 라이트·다크 모드 모두 또렷하게 — 어두운 반투명 알약 + 흰 글자(고정 색이라 테마와 무관하게 대비가 유지된다). */
 .office-seat .office-name {
   font-size: 11px;
-  background: rgba(255,255,255,.8);
-  border-radius: 6px;
-  padding: 0 4px;
+  font-weight: 700;
+  color: #F7F8F6;
+  background: rgba(13, 17, 21, .78);
+  border: 1px solid rgba(255, 255, 255, .30);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 1.45;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .55);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
 }
 .office-seat[data-state="resting"] { opacity: .8; }
+/* 상태 말풍선도 그림 위에서 같은 대비를 유지한다(테마 색을 쓰지 않는다). */
+.office-seat .office-bubble {
+  color: #23221F;
+  background: rgba(251, 249, 244, .95);
+  border-color: rgba(0, 0, 0, .28);
+}
 .office-extra { margin: var(--sp-2) 0 0; }
-.office-grid { display: none; }
+
+/* 모바일: 지도·칩·수다모드·핵심 액션 큐를 위에서 아래로 한 화면에 담는다. 카드 목록으로 바꾸지 않는다. */
 @media (max-width: 720px) {
-  .office-stage-wrap { display: none; }
-  .office-grid { display: grid; }
+  .office-floor { padding: 6px; border-radius: 12px; }
+  .office-seat .office-name { font-size: 9.5px; padding: 0 5px; }
+  .office-seat .office-bubble { max-width: 96px; font-size: 9.5px; padding: 2px 6px; }
+  .office-zoom { top: 6px; right: 6px; gap: 4px; }
+  .office-zoom-btn { width: 34px; height: 34px; font-size: 17px; }
+  .office-bar { gap: 6px; margin-top: var(--sp-2); }
+  .office-chip { font-size: var(--fs-12); padding: 2px 8px 2px 3px; }
+  .office-chatty { font-size: var(--fs-13); padding: 5px 10px; }
+  .office-hint { font-size: 11px; line-height: 1.4; }
+  .office-body .board-actions { margin-top: var(--sp-2); }
 }
 
 
 /* 확대·이동 무대, 둥근 흰 말풍선, 아래 막대 */
 .office-stage { touch-action: none; cursor: grab; user-select: none; }
-.office-stage[data-zoomed="0"] { cursor: default; }
+/* 확대 전에는 한 손가락 세로 움직임을 페이지 스크롤에 내준다(지도가 화면을 다 덮어 스크롤이 막히지 않게).
+   두 손가락 확대는 그대로 앱이 처리한다. */
+.office-stage[data-zoomed="0"] { cursor: default; touch-action: pan-y; }
 .office-world {
   position: absolute;
   inset: 0;

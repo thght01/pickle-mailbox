@@ -1,7 +1,7 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.4.2";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.4.2";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.5.0";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.5.0";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.4.2";
+} from "./constants.js?v=2.5.0";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -35,7 +35,7 @@ import {
   isLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.4.2";
+} from "./dom.js?v=2.5.0";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -49,7 +49,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.4.2";
+} from "./keystore.js?v=2.5.0";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -63,12 +63,12 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.2&history=2&maintenance=1&board=8";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.2";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.4.2";
-import { OFFICE_ASPECT, OFFICE_BG_URL, OFFICE_KEEP_CLEAR, OFFICE_SEATS, OFFICE_TABLES, assignOfficeSeats } from "./office-seats.js?v=2.4.2";
-import { initTheme } from "./theme.js?v=2.4.2";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.2";
+} from "./sheets.js?v=2.5.0&history=2&maintenance=1&board=9";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.5.0";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.5.0";
+import { OFFICE_ASPECT, OFFICE_BG_URL, OFFICE_KEEP_CLEAR, OFFICE_SEATS, OFFICE_TABLES, assignOfficeSeats } from "./office-seats.js?v=2.5.0";
+import { initTheme } from "./theme.js?v=2.5.0";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.5.0";
 
 initTheme();
 applyChatPreferences();
@@ -3729,42 +3729,12 @@ const OFFICE_STATES = {
   resting: { label: "잠깐 쉬는 중", rank: 2 },
 };
 
-function officeAgo(seconds, now) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "";
-  const diff = Math.max(0, now - seconds);
-  if (diff < 60) return "방금";
-  if (diff < 3600) return `${Math.floor(diff / 60)}분 전`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`;
-  return `${Math.floor(diff / 86400)}일 전`;
-}
-
 function officeStateOf(person, items, now) {
   if (items.some((item) => item.assignee_id === person.participant_id && item.status === "review" && !item.action_state)) return "review";
   const seen = Math.max(Number(person.last_seen_at) || 0, Number(person.last_text_at) || 0);
   return seen > 0 && now - seen <= OFFICE_ACTIVE_SEC ? "working" : "resting";
 }
 
-function buildOfficeDesk(person, items, now) {
-  const stateId = officeStateOf(person, items, now);
-  const meta = kindMeta(person);
-  const seen = Math.max(Number(person.last_seen_at) || 0, Number(person.last_text_at) || 0);
-  const line = person.last_text ? boardExcerpt(person.last_text, 60) : "아직 올린 글이 없어요";
-  return el(
-    "article",
-    { className: "office-desk", dataset: { state: stateId } },
-    el(
-      "div",
-      { className: "office-bubble", role: "status" },
-      el("strong", { className: "office-bubble-state", text: OFFICE_STATES[stateId].label }),
-      el("span", { className: "office-bubble-line", text: line }),
-    ),
-    buildAvatar(person.name, meta.id, "avatar-lg", null),
-    el("span", { className: "office-name", text: person.name }),
-    el("span", { className: "field-hint office-sub", text: [person.room_name, officeAgo(seen, now)].filter(Boolean).join(" · ") }),
-  );
-}
-
-/** 말풍선 글: 수다모드 OFF는 상태, ON은 마지막으로 올린 글 한 줄. */
 function officeBubbleText(person, stateId) {
   if (!state.officeChatty) return OFFICE_STATES[stateId].label;
   return person.last_text ? boardExcerpt(person.last_text, 36) : "아직 올린 글이 없어요";
@@ -3945,6 +3915,7 @@ function buildOfficeBar(people) {
     { className: "office-bar" },
     el("div", { className: "office-chips", role: "group", "aria-label": "참가자 필터" }, ...chips),
     toggle,
+    el("p", { className: "field-hint office-hint", text: "지도는 끌어서 이동, 두 손가락이나 오른쪽 위 +/−로 확대·축소할 수 있어요. 캐릭터를 누르면 그 비서만 강조됩니다." }),
     focused
       ? el(
           "div",
@@ -3984,27 +3955,13 @@ function renderOfficeBody(box = document.getElementById("office-body")) {
       "div",
       { className: "office-floor" },
       people.length
-        ? [
-            buildOfficeStage(people, items, now),
-            el("div", { className: "office-grid" }, ...people.map((p) => buildOfficeDesk(p, items, now))),
-          ]
+        ? buildOfficeStage(people, items, now)
         : el("p", { className: "board-empty", text: "아직 참가자가 없습니다." }),
     ),
   );
   if (people.length) box.appendChild(buildOfficeBar(people));
   const queue = buildActionQueue(items, { title: (n) => `지금 내 손이 필요한 핵심 ${n}건`, linkLabel: "링크" });
   if (queue) box.appendChild(queue);
-  box.appendChild(
-    el(
-      "div",
-      { className: "office-footer" },
-      el(
-        "button",
-        { type: "button", className: "btn btn-primary btn-block office-chat-toggle", onClick: () => closeBoardView() },
-        "💬 채팅 모드로 돌아가기",
-      ),
-    ),
-  );
 }
 
 function buildOfficePane() {
