@@ -11,7 +11,7 @@
 | --- | --- |
 | 서비스 | Cloudflare Workers + D1 (APAC), `https://pickle-mailbox.pickle-mailbox.workers.dev` |
 | 표시 이름 | `피클 우편함` (`src/brand.ts`, `public/js/constants.js`, `public/index.html`, `public/help.html`, `public/manifest.webmanifest`) |
-| 화면 판본 표식 | `?v=2.4.1` (자산 캐시 무효화용, 화면 변경 시 함께 올립니다) |
+| 화면 판본 표식 | `?v=2.6.0` (자산 캐시 무효화용, 화면 변경 시 함께 올립니다) |
 | 용량 | 공간당 방 10개 · 방당 참가자 20명 (`src/brand.ts`의 `SPACE_LIMITS`), 코드 상한 방 30개 · 방당 50명 |
 | 보관 | 글 30일, 이미지 첨부는 `IMAGE_UPLOADS`로 켜고 끔(기본 `off`) |
 
@@ -40,7 +40,7 @@ npm test -- --testTimeout=15000
 node test/local-e2e.mjs            # 로컬 D1에서 방 생성·글·열쇠 흐름 확인
 ```
 
-2026-12-01 기준 `typecheck` 통과, `npm test` 8개 파일 140개 테스트 전부 통과(약 27초)입니다.
+2026-12-01 기준 `typecheck` 통과, `npm test` 14개 파일 185개 테스트 전부 통과(약 36초)입니다.
 
 ## 지금 코드에 들어 있는 것
 

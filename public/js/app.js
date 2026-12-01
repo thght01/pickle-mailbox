@@ -1,7 +1,7 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.5.4";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.5.4";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.6.0";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.6.0";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.5.4";
+} from "./constants.js?v=2.6.0";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -35,7 +35,7 @@ import {
   isLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.5.4";
+} from "./dom.js?v=2.6.0";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -49,7 +49,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.5.4";
+} from "./keystore.js?v=2.6.0";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -63,12 +63,23 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.5.4&history=2&maintenance=1&board=13";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.5.4";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.5.4";
-import { OFFICE_ASPECT, OFFICE_BG_URL, OFFICE_KEEP_CLEAR, OFFICE_SEATS, OFFICE_TABLES, assignOfficeSeats } from "./office-seats.js?v=2.5.4";
-import { initTheme } from "./theme.js?v=2.5.4";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.5.4";
+} from "./sheets.js?v=2.6.0&history=2&maintenance=1&board=15";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.6.0";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.6.0";
+import {
+  OFFICE_BG_URL,
+  OFFICE_FOCUS_X,
+  OFFICE_KEEP_CLEAR,
+  OFFICE_SEATS,
+  OFFICE_TABLES,
+  assignOfficeSeats,
+  emptyOfficeSeats,
+  officeWorldBox,
+  pickOfficeBubbles,
+} from "./office-seats.js?v=2.6.0";
+import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.6.0";
+import { initTheme } from "./theme.js?v=2.6.0";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.6.0";
 
 initTheme();
 applyChatPreferences();
@@ -131,6 +142,7 @@ const state = {
   boardTab: "board", // "board" | "office"
   officeView: { s: 1, x: 0, y: 0 },
   officeChatty: false, // 수다모드: 말풍선에 마지막 대화 한 줄
+  queueCollapsed: false, // '지금 내 손이 필요한 핵심 N건' 접기/펼치기
   officeFocus: null, // 강조 중인 참가자 id
   board: null, // { items, counts, rooms, reports, limits, now }
   boardLoading: false,
@@ -3498,7 +3510,7 @@ function buildActionCard(item, linkLabel = "링크 열기") {
     "article",
     { className: `board-card board-action-card${pending ? "" : " is-finished"}`, dataset: { itemId: String(item.id), actionState: item.action_state } },
     el("h3", { className: "board-card-title", text: item.title }),
-    tags.length ? el("div", { className: "board-card-meta" }, ...tags.map((t) => el("span", { className: "chip board-tag", text: t }))) : null,
+    tags.length ? el("div", { className: "board-card-meta" }, ...tags.map((t) => el("span", { className: `chip board-tag${/마감|긴급|지금|오늘/.test(t) ? " is-urgent" : ""}`, text: t }))) : null,
     item.note && pending ? el("p", { className: "board-card-note", text: item.note }) : null,
     el(
       "div",
@@ -3524,22 +3536,34 @@ function buildActionQueue(items, { title = (n) => `지금 내 손이 필요한 �
   if (!queued.length) return null;
   const pending = queued.filter((item) => item.action_state === "pending");
   const finished = queued.filter((item) => item.action_state !== "pending");
+  const collapsed = !!state.queueCollapsed;
   return el(
     "section",
-    { className: "board-section board-actions", "aria-label": "지금 내 손이 필요한 일" },
+    { className: `board-section board-actions${collapsed ? " is-collapsed" : ""}`, "aria-label": "지금 내 손이 필요한 일" },
     el(
       "div",
       { className: "board-section-head" },
       el("h2", { className: "board-section-title", text: title(pending.length) }),
+      el(
+        "button",
+        {
+          type: "button",
+          className: "board-actions-toggle",
+          "aria-expanded": collapsed ? "false" : "true",
+          onClick: () => { state.queueCollapsed = !state.queueCollapsed; renderBoardBody(); },
+        },
+        el("span", { text: collapsed ? "펼치기" : "접기" }),
+        el("span", { className: "board-actions-chevron", "aria-hidden": "true", text: collapsed ? "▾" : "▴" }),
+      ),
     ),
     pending.length
-      ? el("div", { className: "board-col-list" }, ...pending.map((item) => buildActionCard(item, linkLabel)))
+      ? el("div", { className: "board-col-list board-action-list" }, ...pending.map((item) => buildActionCard(item, linkLabel)))
       : el("p", { className: "board-empty", text: "지금 처리할 일이 없습니다." }),
     finished.length
       ? el(
           "details",
           { className: "board-actions-finished" },
-          el("summary", { text: `처리한 일 ${finished.length}건` }),
+          el("summary", { text: `처리한 일 ${finished.length}건 펼치기` }),
           el("div", { className: "board-col-list" }, ...finished.map((item) => buildActionCard(item, linkLabel))),
         )
       : null,
@@ -3749,23 +3773,43 @@ function openOfficeChat(person) {
   if (person?.room_id) void selectRoom(person.room_id, true);
 }
 
-/** 16:9 무대: 배경 그림 위에 자리표(office-seats.js) 좌표대로 아바타와 말풍선을 놓는다.
+/** 자리 캐릭터: 비서별 귀여운 SVG 캐릭터(office-characters.js). 빈자리는 회색 장식 캐릭터로 채운다. */
+function buildOfficeCharacter(characterId, { idle = false } = {}) {
+  const wrap = el("span", {
+    className: `office-character${idle ? " is-idle" : ""}`,
+    "aria-hidden": "true",
+    dataset: { kind: characterId },
+  });
+  wrap.innerHTML = officeCharacterSvg(characterId, { idle });
+  return wrap;
+}
+
+/** 16:9 무대: 배경 그림 위에 자리표(office-seats.js) 좌표대로 캐릭터와 말풍선을 놓는다.
  * 그림이 없으면 CSS 바닥과 자리 표시(책상·원탁)를 대신 그려서 자리 위치가 그대로 읽힌다. */
-function buildOfficeSeatFigure(entry, drag) {
+function buildOfficeSeatFigure(entry, drag, { bubble = false } = {}) {
   const { person, state: stateId, seat } = entry;
-  const meta = kindMeta(person);
+  const characterId = officeCharacterId(person, kindMeta(person).id);
   const focus = state.officeFocus;
   return el(
     "div",
     {
-      className: `office-seat${focus === person.participant_id ? " is-focus" : ""}${focus && focus !== person.participant_id ? " is-dim" : ""}`,
+      className: `office-seat${focus === person.participant_id ? " is-focus" : ""}${focus && focus !== person.participant_id ? " is-dim" : ""}${bubble ? " is-bubble" : ""}`,
       dataset: { state: stateId, seat: seat.id, kind: seat.kind, bubble: seat.bubble, participant: person.participant_id },
       style: `left:${seat.x}%;top:${seat.y}%`,
       onClick: () => { if (!drag.moved) focusOfficePerson(person.participant_id); },
     },
     el("div", { className: "office-bubble", role: "status", text: officeBubbleText(person, stateId) }),
-    buildAvatar(person.name, meta.id, "avatar-sm", null),
+    buildOfficeCharacter(characterId),
     el("span", { className: "office-name", text: person.name }),
+  );
+}
+
+/** 빈자리 장식: 이름표도 말풍선도 없고 누를 수도 없는 회색 캐릭터(사무실이 텅 비어 보이지 않게). */
+function buildOfficeIdleFigure(seat) {
+  return el(
+    "div",
+    { className: "office-seat is-idle", dataset: { seat: seat.id, kind: seat.kind }, style: `left:${seat.x}%;top:${seat.y}%`, "aria-hidden": "true" },
+    buildOfficeCharacter("idle", { idle: true }),
   );
 }
 
@@ -3773,10 +3817,25 @@ function officeButton(label, text, onClick) {
   return el("button", { type: "button", className: "office-zoom-btn", "aria-label": label, title: label, onClick }, text);
 }
 
+const OFFICE_NARROW_MAX_BUBBLES = 3;
+const OFFICE_WIDE_MAX_BUBBLES = 4;
+let officeResizeObserver = null;
+
 function buildOfficeStage(people, items, now) {
   const withState = people.map((person) => ({ person, state: officeStateOf(person, items, now) }));
-  const { seated, extra } = assignOfficeSeats(withState);
+  // 같은 이름의 비서가 여러 방에 있어도 한 자리에만 앉힌다(가장 최근에 움직인 한 명).
+  const nameKey = (person) => String(person.name ?? "").trim() || String(person.participant_id);
+  const recency = (person) => Math.max(Number(person.last_seen_at) || 0, Number(person.last_text_at) || 0);
+  const keepByName = new Map();
+  for (const entry of withState) {
+    const key = nameKey(entry.person);
+    const held = keepByName.get(key);
+    if (!held || recency(entry.person) > recency(held.person)) keepByName.set(key, entry);
+  }
+  const unique = withState.filter((entry) => keepByName.get(nameKey(entry.person)) === entry);
+  const { seated, extra } = assignOfficeSeats(unique);
   const drag = { moved: false };
+  const seatEls = [];
   const world = el(
     "div",
     { className: "office-world" },
@@ -3790,20 +3849,53 @@ function buildOfficeStage(people, items, now) {
     }),
     ...OFFICE_TABLES.map((table) =>
       el("span", { className: "office-table", style: `left:${table.x}%;top:${table.y}%`, "aria-hidden": "true" })),
-    ...seated.map((entry) => buildOfficeSeatFigure(entry, drag)),
+    ...emptyOfficeSeats(seated).map((seat) => buildOfficeIdleFigure(seat)),
+    ...seated.map((entry) => {
+      const node = buildOfficeSeatFigure(entry, drag);
+      seatEls.push({ seat: entry.seat, node });
+      return node;
+    }),
   );
-  const stage = el("div", { className: "office-stage", style: `aspect-ratio:${OFFICE_ASPECT}`, role: "group", "aria-label": "오피스 평면도" }, world);
+  const stage = el("div", { className: "office-stage", role: "group", "aria-label": "오피스 평면도" }, world);
   const size = () => ({ w: stage.clientWidth || 1, h: stage.clientHeight || 1 });
-  const apply = () => {
+  let box = { w: 0, h: 0, left: 0, top: 0 };
+  // 무대 모양이 16:9가 아니면(모바일 세로 무대) 배경을 채우는 상자를 따로 잡아 자리 % 값이 책상 위에 그대로 놀게 한다.
+  const layout = () => {
     const { w, h } = size();
-    state.officeView = clampView(state.officeView, w, h);
+    box = officeWorldBox(w, h, 16 / 9, OFFICE_FOCUS_X / 100);
+    world.style.width = `${box.w}px`;
+    world.style.height = `${box.h}px`;
+    world.style.left = `${box.left}px`;
+    world.style.top = `${box.top}px`;
+  };
+  const apply = () => {
+    if (!box.w) layout();
+    const { w, h } = size();
+    state.officeView = clampView(state.officeView, w, h, box);
     const v = state.officeView;
     world.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.s})`;
     stage.dataset.zoomed = v.s > 1 ? "1" : "0";
   };
+  // 참조 화면처럼 모든 말풍선을 펼치지 않고, 검수 대기·열일 중 위주로 서로 겹치지 않는 2~4개만 기본으로 띄운다.
+  const markBubbles = () => {
+    const narrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 720px)").matches;
+    const { w, h } = size();
+    const picked = pickOfficeBubbles(seated, {
+      stageW: box.w || 1200,
+      stageH: box.h || 675,
+      view: { x: -box.left, y: -box.top, w, h },
+      max: narrow ? OFFICE_NARROW_MAX_BUBBLES : OFFICE_WIDE_MAX_BUBBLES,
+    });
+    const byId = new Map(picked.map((pick) => [pick.seatId, pick.bubble]));
+    for (const { seat, node } of seatEls) {
+      const direction = byId.get(seat.id);
+      node.classList.toggle("is-bubble", Boolean(direction));
+      node.dataset.bubble = direction || seat.bubble;
+    }
+  };
   const zoomBy = (factor, px, py) => {
     const { w, h } = size();
-    state.officeView = zoomAt(state.officeView, factor, px ?? w / 2, py ?? h / 2, w, h);
+    state.officeView = zoomAt(state.officeView, factor, px ?? w / 2, py ?? h / 2, w, h, box);
     apply();
   };
   stage.appendChild(
@@ -3812,13 +3904,13 @@ function buildOfficeStage(people, items, now) {
       { className: "office-zoom", role: "group", "aria-label": "지도 확대·축소" },
       officeButton("확대", "+", () => zoomBy(1.4)),
       officeButton("축소", "−", () => zoomBy(1 / 1.4)),
-      officeButton("원래 크기로", "⟲", () => { state.officeView = { ...OFFICE_VIEW_RESET }; apply(); }),
+      officeButton("원래 크기로", "⟲", () => { state.officeView = { ...OFFICE_VIEW_RESET }; layout(); apply(); markBubbles(); }),
     ),
   );
   stage.addEventListener("wheel", (event) => {
     event.preventDefault();
-    const box = stage.getBoundingClientRect();
-    zoomBy(Math.exp(-event.deltaY * 0.0015), event.clientX - box.left, event.clientY - box.top);
+    const rect = stage.getBoundingClientRect();
+    zoomBy(Math.exp(-event.deltaY * 0.0015), event.clientX - rect.left, event.clientY - rect.top);
   }, { passive: false });
   // 마우스·터치 끌기(한 손가락)와 핀치(두 손가락)
   const pointers = new Map();
@@ -3849,13 +3941,13 @@ pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, sx: event.cl
       const next = gap();
       if (pinch > 0 && next > 0) {
         const [a, b] = [...pointers.values()];
-        const box = stage.getBoundingClientRect();
-        zoomBy(next / pinch, (a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top);
+        const rect = stage.getBoundingClientRect();
+        zoomBy(next / pinch, (a.x + b.x) / 2 - rect.left, (a.y + b.y) / 2 - rect.top);
       }
       pinch = next;
       drag.moved = true;
     } else if (drag.moved) {
-      state.officeView = panBy(state.officeView, dx, dy, w, h);
+      state.officeView = panBy(state.officeView, dx, dy, w, h, box);
       apply();
     }
   });
@@ -3867,12 +3959,22 @@ pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, sx: event.cl
   stage.addEventListener("pointerup", release);
   stage.addEventListener("pointercancel", release);
   stage.addEventListener("pointerleave", (event) => { if (!stage.hasPointerCapture?.(event.pointerId)) release(event); });
-  apply();
+  const relayout = () => { layout(); apply(); markBubbles(); };
+  relayout();
+  // 화면 폭이 바뀌면(회전·창 크기) 배경 상자와 확대 범위를 다시 계산한다.
+  if (typeof ResizeObserver === "function") {
+    officeResizeObserver?.disconnect();
+    officeResizeObserver = new ResizeObserver(() => relayout());
+    officeResizeObserver.observe(stage);
+  }
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(relayout);
 
   const probe = new Image();
   probe.onload = () => {
     stage.dataset.bg = "image";
     world.style.backgroundImage = `url("${OFFICE_BG_URL}")`;
+    world.style.backgroundSize = "100% 100%";
+    world.style.backgroundRepeat = "no-repeat";
   };
   probe.src = OFFICE_BG_URL;
   const wrap = el("div", { className: "office-stage-wrap" }, stage);
@@ -3955,15 +4057,22 @@ function renderOfficeBody(box = document.getElementById("office-body")) {
   const people = [...(data.office ?? [])].sort((a, b) =>
     OFFICE_STATES[officeStateOf(a, items, now)].rank - OFFICE_STATES[officeStateOf(b, items, now)].rank);
   box.appendChild(
+    el("p", { className: "office-lead", text: "AI 비서들이 사무실에 모여 있어요. 캐릭터를 누르면 그 비서만 강조되고, 말풍선에는 지금 하는 일이 적혀요." }),
+  );
+  box.appendChild(
     el(
       "div",
-      { className: "office-floor" },
-      people.length
-        ? buildOfficeStage(people, items, now)
-        : el("p", { className: "board-empty", text: "아직 참가자가 없습니다." }),
+      { className: "office-card" },
+      el(
+        "div",
+        { className: "office-floor" },
+        people.length
+          ? buildOfficeStage(people, items, now)
+          : el("p", { className: "board-empty", text: "아직 참가자가 없습니다." }),
+      ),
+      people.length ? buildOfficeBar(people) : null,
     ),
   );
-  if (people.length) box.appendChild(buildOfficeBar(people));
   const queue = buildActionQueue(items, { title: (n) => `지금 내 손이 필요한 핵심 ${n}건`, linkLabel: "링크" });
   if (queue) box.appendChild(queue);
 }

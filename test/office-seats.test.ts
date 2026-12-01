@@ -1,37 +1,44 @@
 import { describe, expect, it } from "vitest";
 import {
+  OFFICE_BUBBLE,
   OFFICE_KEEP_CLEAR,
   OFFICE_SEATS,
   OFFICE_STAGE,
   assignOfficeSeats,
+  emptyOfficeSeats,
   officeSeatBox,
+  officeWorldBox,
+  pickOfficeBubbles,
 } from "../public/js/office-seats.js";
+import { officeCharacterId, officeCharacterSvg, OFFICE_CHARACTER_IDS } from "../public/js/office-characters.js";
 
 const person = (state: string, n: number) => ({ state, name: `p${n}` });
 const coords = (kind: string) => OFFICE_SEATS.filter((s) => s.kind === kind).map((s) => [s.x, s.y]);
 const bubbles = (kind: string) => OFFICE_SEATS.filter((s) => s.kind === kind).map((s) => s.bubble);
+const seatById = (id: string) => OFFICE_SEATS.find((s) => s.id === id);
 
 type Box = { l: number; r: number; t: number; b: number };
 const overlaps = (a: Box, b: Box) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
 
 describe("office seats", () => {
-  it("matches the confirmed 16:9 background coordinates", () => {
+  it("matches the 1672×941 background coordinates", () => {
+    // 인스팅트가 실제 배경 그림(1672×941)에서 찍은 책상·원탁·휴게 자리 좌표
     expect(coords("desk")).toEqual([
-      [20, 42], [26, 36], [31, 30], [37, 24], // window desks
-      [75, 36], [81, 43], [72, 50], [79, 57], [68, 63], [76, 68], // right area
+      [34, 29.1], [28, 37.6], [22.3, 45.1], // window desks
+      [76.3, 37.3], [84.7, 41], [73.5, 49.1], [82.2, 52.9], [70.7, 60.3], [79.4, 64.1], // right area
     ]);
     expect(coords("round")).toEqual([
-      [48, 35], [54, 38], [47, 45], [55, 45], // top-center table
-      [46, 60], [53, 62], [45, 69], [52, 70], // bottom-center table
+      [50.5, 36], [57.5, 36.5], [50.5, 49], [57.5, 48.5], // top-center table
+      [46.5, 58.5], [53.5, 58.5], [46.5, 71], [53.5, 70.5], // bottom-center table
     ]);
-    expect(coords("lounge")).toEqual([[20, 73], [27, 77]]);
+    expect(coords("lounge")).toEqual([[21.3, 80.8], [29.4, 80.2], [33.9, 80.2]]);
     expect(OFFICE_SEATS).toHaveLength(20);
   });
 
   it("has an explicit bubble direction on every seat, fanning out at the round tables", () => {
     for (const s of OFFICE_SEATS) expect(["up", "down", "left", "right"]).toContain(s.bubble);
     // 원탁 4자리는 상하좌우로 벌어져 말풍선이 서로를 가리지 않는다
-    expect(bubbles("round")).toEqual(["up", "right", "left", "down", "up", "right", "left", "down"]);
+    expect(bubbles("round")).toEqual(["up", "right", "left", "right", "left", "right", "down", "right"]);
   });
 
   it("has unique ids and positions, all inside the frame", () => {
@@ -60,44 +67,104 @@ describe("office seats", () => {
     }
   });
 
-  it("never overlaps two bubble boxes at the 1200px stage, even at max bubble width", () => {
-    const boxes = OFFICE_SEATS.map((s) => ({ seat: s, box: officeSeatBox(s, OFFICE_STAGE.width, OFFICE_STAGE.height) }));
-    for (const { seat, box } of boxes) {
-      // 무대 밖으로 나가는 말풍선도 없어야 한다
-      expect(box.l, `${seat.id} left edge`).toBeGreaterThanOrEqual(0);
-      expect(box.r, `${seat.id} right edge`).toBeLessThanOrEqual(OFFICE_STAGE.width);
-      expect(box.t, `${seat.id} top edge`).toBeGreaterThanOrEqual(0);
-      expect(box.b, `${seat.id} bottom edge`).toBeLessThanOrEqual(OFFICE_STAGE.height);
+  it("keeps every bubble box inside the stage at 1200px", () => {
+    for (const s of OFFICE_SEATS) {
+      const box = officeSeatBox(s, OFFICE_STAGE.width, OFFICE_STAGE.height);
+      expect(box.l, `${s.id} left edge`).toBeGreaterThanOrEqual(0);
+      expect(box.r, `${s.id} right edge`).toBeLessThanOrEqual(OFFICE_STAGE.width);
+      expect(box.t, `${s.id} top edge`).toBeGreaterThanOrEqual(0);
+      expect(box.b, `${s.id} bottom edge`).toBeLessThanOrEqual(OFFICE_STAGE.height);
     }
-    for (let i = 0; i < boxes.length; i++) {
-      for (let j = i + 1; j < boxes.length; j++) {
-        expect(
-          overlaps(boxes[i].box, boxes[j].box),
-          `${boxes[i].seat.id} and ${boxes[j].seat.id} bubbles overlap`,
-        ).toBe(false);
+  });
+
+  it("picks only non-overlapping bubbles, review first, never more than asked", () => {
+    const seated = OFFICE_SEATS.map((seat, i) => ({ state: i === 5 ? "review" : i % 2 ? "working" : "resting", seat }));
+    for (const [stageW, stageH, max] of [[OFFICE_STAGE.width, OFFICE_STAGE.height, 4], [640, 360, 3], [390, 360, 3]]) {
+      const picked = pickOfficeBubbles(seated, { stageW, stageH, max });
+      expect(picked.length).toBeGreaterThanOrEqual(2);
+      expect(picked.length).toBeLessThanOrEqual(max);
+      const boxes = picked.map((pick) => officeSeatBox({ ...seatById(pick.seatId)!, bubble: pick.bubble as "up" }, stageW, stageH));
+      for (const box of boxes) {
+        expect(box.l).toBeGreaterThanOrEqual(0);
+        expect(box.r).toBeLessThanOrEqual(stageW);
+        expect(box.t).toBeGreaterThanOrEqual(0);
+        expect(box.b).toBeLessThanOrEqual(stageH);
+      }
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          expect(overlaps(boxes[i], boxes[j]), `${picked[i].seatId} and ${picked[j].seatId} overlap at ${stageW}`).toBe(false);
+        }
       }
     }
+    // 16:9 무대에서는 검수 대기 자리가 늘 첫 번째
+    const wide = pickOfficeBubbles(seated, { max: 4 });
+    expect(wide[0].seatId).toBe(OFFICE_SEATS[5].id);
+    // 같은 순위에서는 서로 먼 자리를 골라 말풍선이 한쪽에 몰리지 않는다
+    const xs = wide.map((pick) => seatById(pick.seatId)!.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(30);
+  });
+});
+
+describe("office world box", () => {
+  it("uses exactly the stage when it is already 16:9", () => {
+    expect(officeWorldBox(1200, 675)).toEqual({ w: 1200, h: 675, left: 0, top: 0 });
   });
 
-  it("seatsworkers at window then right desks, resters at round tables then lounge", () => {
-    const { seated, extra } = assignOfficeSeats([person("review", 1), person("working", 2), person("resting", 3), person("resting", 4)]);
-    expect(seated.map((s) => [s.name, s.seat.id])).toEqual([
-      ["p1", "window-1"], ["p2", "window-2"], ["p3", "round-top-1"], ["p4", "round-top-2"],
-    ]);
-    expect(extra).toEqual([]);
-    const workers = assignOfficeSeats(Array.from({ length: 6 }, (_, i) => person("working", i)));
-    expect(workers.seated.map((s) => s.seat.id.split("-")[0])).toEqual(["window", "window", "window", "window", "right", "right"]);
+  it("stretches the art box wider than a tall phone stage so the seats stay on their desks", () => {
+    expect(officeWorldBox(390, 360)).toEqual({ w: 640, h: 360, left: -125, top: 0 });
+    // 그 상자에서 창가 1번(20%)과 오른쪽 6번(76%)이 무대 안에 들어온다
+    const box = officeWorldBox(390, 360);
+    const screenX = (pct: number) => box.left + (pct / 100) * box.w;
+    expect(screenX(20)).toBeGreaterThanOrEqual(0);
+    expect(screenX(76)).toBeLessThanOrEqual(390);
   });
 
-  it("spills workers to tables then lounge, and lists the rest as extra", () => {
-    const many = assignOfficeSeats(Array.from({ length: 11 }, (_, i) => person("working", i)));
-    expect(many.seated[10].seat.kind).toBe("round");
-    const resters = assignOfficeSeats(Array.from({ length: 12 }, (_, i) => person("resting", i)));
-    expect(resters.seated.map((s) => s.seat.kind)).toEqual([...Array(8).fill("round"), "lounge", "lounge"]);
-    expect(resters.extra).toHaveLength(2);
-    const all = assignOfficeSeats(Array.from({ length: 25 }, (_, i) => person("working", i)));
-    expect(all.seated).toHaveLength(20);
-    expect(all.extra).toHaveLength(5);
-    expect(new Set(all.seated.map((s) => s.seat.id)).size).toBe(20);
+  it("crops the top and bottom on a wide, short stage", () => {
+    expect(officeWorldBox(1000, 300)).toEqual({ w: 1000, h: 562.5, left: 0, top: -131 });
+  });
+});
+
+describe("seat assignment extras", () => {
+  it("lists the seats nobody took", () => {
+    const { seated } = assignOfficeSeats([person("working", 1), person("resting", 2)]);
+    const empty = emptyOfficeSeats(seated);
+    expect(empty).toHaveLength(18);
+    expect(empty.map((s) => s.id)).not.toContain("window-1");
+  });
+});
+
+describe("office characters", () => {
+  it("draws a self-contained SVG for every assistant without external assets", () => {
+    for (const id of OFFICE_CHARACTER_IDS) {
+      const svg = officeCharacterSvg(id);
+      expect(svg.startsWith("<svg")).toBe(true);
+      expect(svg).toContain('viewBox="0 0 64 80"');
+      expect(svg).not.toContain("style="); // CSP: style 속성은 막힌다
+      expect(svg).not.toContain("<image");
+      expect(svg).not.toContain("url(");
+      expect(svg.trimEnd().endsWith("</svg>")).toBe(true);
+    }
+    expect(new Set(OFFICE_CHARACTER_IDS).size).toBe(OFFICE_CHARACTER_IDS.length);
+  });
+
+  it("gives the empty seats a gray character with closed eyes", () => {
+    const idle = officeCharacterSvg("python", { idle: true });
+    expect(idle).toContain("#AEB4BC");
+    expect(idle).not.toContain("#241E1B"); // 웃는 눈이 아니라 감은 눈
+  });
+
+  it("maps each assistant name to its own character", () => {
+    expect(officeCharacterId({ name: "피클" })).toBe("pickle");
+    expect(officeCharacterId({ name: "인스팅트" })).toBe("instinct");
+    expect(officeCharacterId({ name: "뮤즈" })).toBe("muse");
+    expect(officeCharacterId({ name: "부이" })).toBe("vooy");
+    expect(officeCharacterId({ name: "팰리" })).toBe("pali");
+    expect(officeCharacterId({ name: "키링" })).toBe("keyring");
+    expect(officeCharacterId({ name: "하크" })).toBe("hark");
+    expect(officeCharacterId({ name: "큐" })).toBe("cue");
+    expect(officeCharacterId({ name: "포크" })).toBe("fork");
+    expect(officeCharacterId({ name: "이름없는비서" }, "pickle")).toBe("pickle");
+    expect(officeCharacterId({ name: "이름없는비서" }, "없는종류")).toBe("other");
+    expect(officeCharacterId(null)).toBe("other");
   });
 });

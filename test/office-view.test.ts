@@ -29,6 +29,21 @@ describe("office view", () => {
     expect(panBy({ s: 2, x: 0, y: 0 }, -50, -30, W, H)).toEqual({ s: 2, x: -50, y: -30 });
     expect(panBy({ s: 2, x: -790, y: 0 }, -50, 20, W, H)).toEqual({ s: 2, x: -W, y: 0 });
   });
+
+  it("moves inside a background box that is wider than a tall phone stage", () => {
+    // 390×360 무대에 640×360 그림 상자를 가운데 넣은 상태(left -125)
+    const world = { w: 640, h: 360, left: -125, top: 0 };
+    expect(clampView({ s: 1, x: 0, y: 0 }, 390, 360, world)).toEqual({ s: 1, x: 0, y: 0 });
+    expect(clampView({ s: 1, x: -9999, y: 0 }, 390, 360, world)).toEqual({ s: 1, x: -125, y: 0 });
+    expect(clampView({ s: 1, x: 9999, y: 0 }, 390, 360, world)).toEqual({ s: 1, x: 125, y: 0 });
+    // 2배로 키우면 좀 더 멀리까지 이동할 수 있다
+    expect(clampView({ s: 2, x: -9999, y: -9999 }, 390, 360, world)).toEqual({ s: 2, x: -765, y: -360 });
+    // 상자 안쪽으로만 이동한다: 어떤 값이든 그림이 빈 곳을 보이지 않는다
+    const zoomed = zoomAt({ s: 1, x: 0, y: 0 }, 2, 195, 180, 390, 360, world);
+    expect(zoomed.s).toBe(2);
+    expect(zoomed.x).toBeLessThanOrEqual(125);
+    expect(zoomed.y).toBeLessThanOrEqual(0);
+  });
 });
 
 describe("office chip pointer flow", () => {
