@@ -63,10 +63,10 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=5";
+} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=6";
 import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.1";
 import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, clampView, panBy, zoomAt } from "./office-view.js?v=2.4.1";
-import { OFFICE_ASPECT, OFFICE_BG_URL, OFFICE_SEATS, OFFICE_TABLES, assignOfficeSeats } from "./office-seats.js?v=2.4.1";
+import { OFFICE_ASPECT, OFFICE_BG_URL, OFFICE_KEEP_CLEAR, OFFICE_SEATS, OFFICE_TABLES, assignOfficeSeats } from "./office-seats.js?v=2.4.1";
 import { initTheme } from "./theme.js?v=2.4.1";
 import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.1";
 
@@ -3765,6 +3765,12 @@ function buildOfficeStage(people, items, now) {
     { className: "office-world" },
     ...OFFICE_SEATS.map((seat) =>
       el("span", { className: "office-spot", dataset: { kind: seat.kind }, style: `left:${seat.x}%;top:${seat.y}%`, "aria-hidden": "true" })),
+    el("span", {
+      className: "office-sign",
+      style: `left:${OFFICE_KEEP_CLEAR.x1}%;top:${OFFICE_KEEP_CLEAR.y1}%;width:${OFFICE_KEEP_CLEAR.x2 - OFFICE_KEEP_CLEAR.x1}%;height:${OFFICE_KEEP_CLEAR.y2 - OFFICE_KEEP_CLEAR.y1}%`,
+      "aria-hidden": "true",
+      text: "PICKLE OFFICE",
+    }),
     ...OFFICE_TABLES.map((table) =>
       el("span", { className: "office-table", style: `left:${table.x}%;top:${table.y}%`, "aria-hidden": "true" })),
     ...seated.map((entry) => buildOfficeSeatFigure(entry, drag)),

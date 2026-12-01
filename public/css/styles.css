@@ -3267,6 +3267,7 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   background-position: center;
   border: 1px solid var(--line);
 }
+.office-stage[data-bg="image"] .office-sign,
 .office-stage[data-bg="image"] .office-spot,
 .office-stage[data-bg="image"] .office-table { display: none; }
 .office-spot {
@@ -3413,3 +3414,19 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 .office-chatty[aria-checked="true"] { background: var(--accent); color: #fff; border-color: transparent; }
 .office-focus-line { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--fs-13); }
 .office-body .board-actions { margin-top: var(--sp-3); }
+
+/* 그림이 없을 때만: 네온 사인 자리(비워 두는 곳)와 원탁 크기 */
+.office-sign {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed rgba(60, 90, 70, .4);
+  border-radius: 6px;
+  color: rgba(60, 90, 70, .55);
+  font-size: 11px;
+  letter-spacing: .12em;
+}
+.office-table { width: 10%; }
+/* 지도가 아래 막대·처리함 때문에 눌려 잘리지 않게: 높이는 16:9 비율대로 두고 페이지가 스크롤한다. */
+.office-body .office-floor { flex: 0 0 auto; overflow: hidden; min-height: 0; }
