@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OFFICE_MAX_SCALE, clampView, panBy, zoomAt } from "../public/js/office-view.js";
+import { OFFICE_MAX_SCALE, chipFocusNext, clampView, panBy, zoomAt } from "../public/js/office-view.js";
 
 const W = 800;
 const H = 450;
@@ -28,5 +28,22 @@ describe("office view", () => {
     expect(panBy({ s: 1, x: 0, y: 0 }, -50, -50, W, H)).toEqual({ s: 1, x: 0, y: 0 });
     expect(panBy({ s: 2, x: 0, y: 0 }, -50, -30, W, H)).toEqual({ s: 2, x: -50, y: -30 });
     expect(panBy({ s: 2, x: -790, y: 0 }, -50, 20, W, H)).toEqual({ s: 2, x: -W, y: 0 });
+  });
+});
+
+describe("office chip pointer flow", () => {
+  const clicks = (ids: string[]) => ids.reduce<string | null>((focus, id) => chipFocusNext(focus, id), null);
+
+  it("clicking a chip highlights it, clicking it again clears the highlight instead of navigating", () => {
+    // 칩을 두 번 눌러도 대화로 이동하지 않는다(이동은 "대화 열기" 버튼만). 두 번째 클릭은 강조 해제.
+    expect(clicks(["p1"])).toBe("p1");
+    expect(clicks(["p1", "p1"])).toBeNull();
+    expect(clicks(["p1", "p1", "p1"])).toBe("p1");
+  });
+
+  it("clicking another chip moves the highlight without clearing first", () => {
+    expect(clicks(["p1", "p2"])).toBe("p2");
+    expect(clicks(["p1", "p2", "p2"])).toBeNull();
+    expect(clicks(["p1", "p2", "p1"])).toBe("p1");
   });
 });
