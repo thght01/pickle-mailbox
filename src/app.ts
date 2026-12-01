@@ -25,11 +25,16 @@ import {
   attachImageSummary, imageBudget, imageDigest, imageLimit, ImageLimit, IMAGE_SUMMARY_SQL,
   IMAGE_WRITE_RESERVE, imageUploadsOn, imageUsageLimits, loadImage, saveImage, type ImageSettings,
 } from "./images";
+import {
+  attachFileSummary, FileLimit, fileBudget, fileDigest, fileLimit, FILE_SUMMARY_SQL, FILE_WRITE_RESERVE, fileUploadsOn,
+  fileUsageLimits, inspectFile, readFileInput, decodedFilename, saveFile, type FileData, type FileSettings,
+} from "./files";
 
-export interface Env extends ImageSettings {
+export interface Env extends ImageSettings, FileSettings {
   DB: D1Database;
   ASSETS?: Fetcher;
   IMAGE_UPLOADS?: string;
+  FILE_UPLOADS?: string;
   SIGNUP_OPEN?: string;
   SPACE_DAILY_WRITE_LIMIT?: string;
   TURNSTILE_SITEKEY?: string;
@@ -103,6 +108,10 @@ const STATUS: Record<string, number> = {
   image_too_large: 413,
   image_dimensions: 413,
   image_disabled: 503,
+  file_invalid: 400,
+  file_unsupported: 415,
+  file_too_large: 413,
+  file_disabled: 503,
   internal: 500,
 };
 
@@ -509,17 +518,17 @@ export async function readWithTicket(
       " COALESCE(a.kind,p.kind) AS sender_kind,COALESCE(a.ai_type,p.ai_type) AS ai_type," +
       " (m.question_route IS NOT NULL OR m.reply_to IS NOT NULL OR" +
       " EXISTS(SELECT 1 FROM question_targets t WHERE t.question_id=m.id)) AS question_related," +
-      " m.participant_id,m.relayed_for,m.body,m.created_at,m.reply_to," + IMAGE_SUMMARY_SQL + " FROM scanned_range" +
+      " m.participant_id,m.relayed_for,m.body,m.created_at,m.reply_to," + IMAGE_SUMMARY_SQL + "," + FILE_SUMMARY_SQL + " FROM scanned_range" +
       " LEFT JOIN retained h ON 1 LEFT JOIN messages m ON m.id=h.id" +
-      " LEFT JOIN message_images i ON i.message_id=m.id" +
+      " LEFT JOIN message_images i ON i.message_id=m.id LEFT JOIN message_files f ON f.message_id=m.id" +
       " LEFT JOIN participants p ON p.id=m.participant_id LEFT JOIN participants a ON a.id=m.relayed_for" +
       " WHERE " + STILL_VALID + " ORDER BY m.id",
   )
     .bind(who.id, who.key_hash, who.key_epoch, who.room_id, start, cutoff, ...(seek ? [now] : []))
-    .all<Message & Parameters<typeof attachImageSummary>[0] & { scanned_count: number; scan_end: number; latest_id: number | null; question_related: number }>();
+    .all<Message & Parameters<typeof attachImageSummary>[0] & Parameters<typeof attachFileSummary>[0] & { scanned_count: number; scan_end: number; latest_id: number | null; question_related: number }>();
   const info = results[0];
   const messages = results.filter(({ id }) => id !== null)
-    .map(({ scanned_count, scan_end, latest_id, ...message }) => attachImageSummary(message));
+    .map(({ scanned_count, scan_end, latest_id, ...message }) => attachFileSummary(attachImageSummary(message)));
   const forward = historyWindow(messages, info?.scanned_count ?? 0, info?.scan_end ?? start, start, size);
   const selected = backward ? messages.slice(-size) : forward.page;
   const previous = backward && info && info.scanned_count > size ?
@@ -685,6 +694,7 @@ export async function sendMessage(
   relay: unknown = null,
   upload?: () => Promise<ImageData> | ImageData,
   choices?: unknown,
+  fileUpload?: () => Promise<FileData> | FileData,
 ): Promise<number> {
   if (await exhausted(env, "send", who.id) ||
       (!who.space_guard && await exhausted(env, "send_day", who.id)))
@@ -697,6 +707,7 @@ export async function sendMessage(
   let reusable: boolean;
   let image: ImageData | undefined;
   let choiceList: string[] | null = null;
+  let file: FileData | undefined;
   try {
     choiceList = cleanChoices(choices);
     if (relay != null && !who.space_guard) throw new Refused("forbidden");
@@ -708,7 +719,14 @@ export async function sendMessage(
       if (await exhausted(env, "image_upload", who.id)) throw new ImageLimit("participant_minute");
       image = await upload();
     }
-    body = image && (text == null || typeof text === "string" && !text.trim()) ? "" : cleanText(text);
+    if (fileUpload) {
+      if (upload) throw new Refused("invalid");
+      if (!fileUploadsOn(env.FILE_UPLOADS)) throw new Refused("file_disabled");
+      if (who.kind === "assistant" && who.delivery !== "header") throw new Refused("file_unsupported");
+      if (await exhausted(env, "file_upload", who.id)) throw new FileLimit("participant_minute");
+      file = await fileUpload();
+    }
+    body = (image || file) && (text == null || typeof text === "string" && !text.trim()) ? "" : cleanText(text);
     if (who.space_id && new TextEncoder().encode(body).length > SPACE_LIMITS.message_bytes)
       throw new Refused("text_too_long");
     replyTo = replyId(reply);
@@ -726,8 +744,10 @@ export async function sendMessage(
   }
   const route = targets.length ? JSON.stringify(targets) : null;
   const imageSha = image && await imageDigest(image.data);
+  const fileSha = file && await fileDigest(file.data);
   // Two different displayed authors may legitimately share an attachment.
-  const digest = await sha256hex(imageSha ? "image:" + imageSha + "\0" + (relayedFor ?? "") + "\0" + body : body);
+  const digest = await sha256hex(imageSha ? "image:" + imageSha + "\0" + (relayedFor ?? "") + "\0" + body
+    : fileSha ? "file:" + fileSha + "\0" + (relayedFor ?? "") + "\0" + body : body);
   const ticketHash = ticket && !reusable ? await sha256hex(ticket) : "";
   const cutoff = retentionCutoff(who.retention_days, now);
   const ticketRule = requireTicket && !reusable
@@ -762,8 +782,10 @@ export async function sendMessage(
     reusable ? who.ticket_generation : null,
   );
   const day = now - (now % 86400);
-  const sendCost = 28 + targets.length * 8 + (choiceList ? 8 : 0) + (image ? IMAGE_WRITE_RESERVE : 0);
+  const sendCost = 28 + targets.length * 8 + (choiceList ? 8 : 0) + (image ? IMAGE_WRITE_RESERVE : 0) +
+    (file ? FILE_WRITE_RESERVE : 0);
   const attachment = image && imageBudget(env.DB, who.room_owner, who.id, image.data.length, now, imageUsageLimits(env));
+  const stored = file && fileBudget(env.DB, who.room_owner, who.id, file.data.length, now, fileUsageLimits(env));
   const { guards: statements, updates } = sendAdmission(env, who, now, day, sendCost);
   if (who.space_id) {
     statements.push(retentionGuard(env.DB, who.space_id, who.retention_days, who.retention_rev));
@@ -781,7 +803,7 @@ export async function sendMessage(
       " AND p.room_id=? AND p.kind='assistant' AND p.revoked=0)=?",
       route, who.room_id, targets.length));
   }
-  statements.push(...(attachment?.checks ?? []), ...updates);
+  statements.push(...(attachment?.checks ?? []), ...(stored?.checks ?? []), ...updates);
   const insertIndex = statements.length;
   statements.push(insert);
   // Directly after the message insert, so changes()/last_insert_rowid() still describe that insert.
@@ -789,6 +811,7 @@ export async function sendMessage(
     "INSERT INTO message_choices(message_id,room_id,choices_json) SELECT last_insert_rowid(),?,? WHERE changes()=1",
   ).bind(who.room_id, JSON.stringify(choiceList)));
   if (attachment && image) statements.push(saveImage(env.DB, who.room_id, who.room_owner, image, imageSha!, now), ...attachment.hits);
+  if (stored && file) statements.push(saveFile(env.DB, who.room_id, who.room_owner, file, fileSha!, now), ...stored.hits);
   if (requireTicket) {
     // changes() is the row count of the INSERT just above, inside the same transaction
     statements.push(
@@ -812,7 +835,7 @@ export async function sendMessage(
         .bind(who.space_id).first<number>("daily_post_limit");
       throw new DailyCapacity(now, "space_posts", limit ?? SPACE_LIMITS.messages_per_day);
     }
-    const reason = imageLimit(e) ?? refusal(e);
+    const reason = imageLimit(e) ?? fileLimit(e) ?? refusal(e);
     if (reason?.code === "not_found") return refuseSendAttempt(env, who, reason);
     throw reason ?? e;
   }
@@ -895,6 +918,18 @@ export function sinceOf(url: URL): number | null {
   if (raw === null || raw === "") return null;
   if (!/^\d{1,15}$/.test(raw)) throw new Refused("since_invalid");
   return Number(raw);
+}
+
+export async function uploadFile(
+  request: Request, env: Env, who: Participant, relay: string | null = null,
+) {
+  const caption = request.headers.get("x-mailbox-text");
+  const name = decodedFilename(request.headers.get("x-mailbox-filename"));
+  const { file_max_bytes: maximum } = fileUsageLimits(env);
+  const id = await sendMessage(env, who, caption === null ? null : decodedCaption(caption),
+    null, null, false, relay, undefined,
+    async () => inspectFile(request.headers.get("content-type"), name, await readFileInput(request, maximum), maximum));
+  return json({ ok: true, id });
 }
 
 export function imageMessageId(value: string) {
@@ -1273,6 +1308,9 @@ async function handleRequest(request: Request, env: Env, url: URL): Promise<Resp
     }
     if (/exceeded D1.s free tier daily row (?:read|write) limit|SQLITE_FULL/i.test(String(e))) {
       return dailyCapacityResponse(new DailyCapacity(), plainError);
+    }
+    if (refused?.code === "file_too_large") {
+      return json({ error: refused.code, file_max_bytes: fileUsageLimits(env).file_max_bytes }, 413);
     }
     if (refused?.code === "image_too_large" || refused?.code === "image_dimensions") {
       const { image_max_bytes, image_max_edge } = imageUsageLimits(env);
