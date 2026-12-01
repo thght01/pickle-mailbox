@@ -39,6 +39,13 @@ export const OFFICE_BUBBLE = Object.freeze({
   seatHeightPx: 90, // 1200px 무대 기준 값(officeSeatHeight 참고). 실제 계산은 무대 폭을 따른다.
 });
 
+/** 자리 요소(이름 알약 포함)가 배경 그림에서 차지하는 가로 범위(%): 가장 왼쪽 자리의 왼쪽 끝 ~
+ * 가장 오른쪽 자리의 오른쪽 끝. 좁은 화면에서 무대를 어디까지 줄여야 20석이 다 들어오는지 계산한다. */
+export const OFFICE_SEAT_SPAN = Object.freeze({
+  left: Math.min(...OFFICE_SEATS.map((seat) => seat.x)) - OFFICE_BUBBLE.seatWidthPct / 2,
+  right: Math.max(...OFFICE_SEATS.map((seat) => seat.x)) + OFFICE_BUBBLE.seatWidthPct / 2,
+});
+
 /** 자리 하나의 세로 크기(px): 캐릭터(자리 폭의 40%, 최대 64px) + 이름 알약 한 줄. */
 export function officeSeatHeight(stageW) {
   const charW = Math.min(64, Math.max(20, 0.4 * 0.13 * stageW));
@@ -49,19 +56,55 @@ export function officeSeatHeight(stageW) {
 /** 좌석 군집의 가로 중심(%): 세로로 긴 무대에서 잘라 보여 줄 때 이 중심을 화면 가운데에 둔다. */
 export const OFFICE_FOCUS_X = 53.5;
 
-/** 무대 안에 배경 그림을 채우는 상자(px). 16:9 그림을 'cover' 로 채우므로 무대가 16:9보다 세로로 길면
- * 상자가 무대보다 넓어지고(좌우가 잘린다), 가로로 길면 위아래가 잘린다. 자리 % 값은 항상 이 상자 기준이라
- * 화면 비율이 달라도 캐릭터가 책상 위에 그대로 앉는다. left·top 은 무대 기준 상자의 시작점(음수 가능).
- * focusX(0~1)는 세로로 긴 무대에서 어느 지점을 화면 가운데에 둘지 정한다(기본: 그림 가운데). */
+/** 무대 안에 배경 그림을 넣는 상자(px). 첫 원칙은 **20석이 좌우로 잘리지 않는다**이다.
+ * - 무대가 16:9보다 가로로 길면: 가로를 꽉 채우고 위아래만 자른다(top 음수).
+ * - 세로로 길면: 높이를 채우면 좌우가 잘리므로, 좌석 범위(OFFICE_SEAT_SPAN)가 다 들어오는 폭까지만 키우고
+ *   남는 위아래는 가운데 둔다(레터박스). 그래서 폰에서도 끝자리 캐릭터·이름 알약이 반쪽만 보이지 않는다.
+ * 자리 % 값은 항상 이 상자 기준이라 화면 비율이 달라도 캐릭터가 책상 위에 그대로 앉는다.
+ * left·top 은 무대 기준 상자의 시작점(음수 가능). focusX(0~1)는 상자가 무대보다 넓을 때 어느 지점을
+ * 화면 가운데에 둘지 정한다(기본: 그림 가운데). */
 export function officeWorldBox(stageW, stageH, aspect = 16 / 9, focusX = 0.5) {
   const w = Math.max(1, Number(stageW) || 1);
   const h = Math.max(1, Number(stageH) || 1);
-  const fitByWidth = w / aspect; // 가로를 꽉 채웠을 때 높이
-  if (fitByWidth >= h) return { w, h: fitByWidth, left: 0, top: Math.round((h - fitByWidth) / 2) };
-  const boxH = h;
-  const boxW = h * aspect;
+  const ratio = Number(aspect) > 0 ? Number(aspect) : 16 / 9;
+  const margin = Math.max(6, Math.round(w * 0.02)); // 끝자리 이름 알약이 테두리에 닿지 않을 여유(px)
+  const span = Math.max(0.1, (OFFICE_SEAT_SPAN.right - OFFICE_SEAT_SPAN.left) / 100);
+  const safeW = (w - margin * 2) / span; // 좌석 범위가 다 들어오는 최대 상자 폭
+  const coverW = Math.max(w, h * ratio); // 무대를 빈틈없이 채우는 상자 폭
+  const boxW = Math.min(coverW, safeW);
+  const boxH = boxW / ratio;
+  const top = Math.round((h - boxH) / 2);
+  if (boxW <= w) return { w: boxW, h: boxH, left: 0, top };
   const focus = Math.min(1, Math.max(0, Number(focusX) || 0.5));
-  return { w: boxW, h: boxH, left: Math.round((w - boxW) / 2 - (focus - 0.5) * boxW), top: 0 };
+  const wanted = (w - boxW) / 2 - (focus - 0.5) * boxW;
+  // 좌석 범위가 무대 밖으로 나가지 않게 좌우 여유 안으로 묶는다.
+  const lo = margin - (OFFICE_SEAT_SPAN.left / 100) * boxW;
+  const hi = w - margin - (OFFICE_SEAT_SPAN.right / 100) * boxW;
+  return { w: boxW, h: boxH, left: Math.round(Math.min(Math.max(wanted, lo), hi)), top };
+}
+
+/** 같은 이름의 비서(같은 비서가 여러 방에 들어 있는 경우)를 한 사람으로 묶는 기준. */
+export const officeNameKey = (person) =>
+  String(person?.name ?? "").trim() || String(person?.participant_id ?? "");
+
+/** 마지막으로 움직인 시각(마지막 글·마지막 읽기). 대표를 고르는 기준이다. */
+export const officeRecency = (person) =>
+  Math.max(Number(person?.last_seen_at) || 0, Number(person?.last_text_at) || 0);
+
+/** 참가자 목록에서 이름당 한 명만 남긴다(가장 최근에 움직인 참가자가 대표). 원래 순서를 지킨다.
+ * 오피스 맵 좌석과 아래 참가자 칩이 같은 사람을 두 번 보여 주지 않게 둘 다 이 결과를 쓴다. */
+export function officeUniqueByName(people) {
+  const reps = new Map();
+  for (const person of people ?? []) {
+    const key = officeNameKey(person);
+    const held = reps.get(key);
+    if (!held || officeRecency(person) > officeRecency(held)) reps.set(key, person);
+  }
+  const out = [];
+  for (const person of people ?? []) {
+    if (reps.get(officeNameKey(person)) === person) out.push(person);
+  }
+  return out;
 }
 
 /** 한 자리의 말풍선 상자(px). CSS 배치와 같은 계산:

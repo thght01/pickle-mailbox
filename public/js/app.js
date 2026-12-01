@@ -1,7 +1,7 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.6.0";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.6.0";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.7.0";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.7.0";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.6.0";
+} from "./constants.js?v=2.7.0";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -35,7 +35,7 @@ import {
   isLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.6.0";
+} from "./dom.js?v=2.7.0";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -49,7 +49,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.6.0";
+} from "./keystore.js?v=2.7.0";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -63,9 +63,9 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.6.0&history=2&maintenance=1&board=15";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.6.0";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.6.0";
+} from "./sheets.js?v=2.7.0&history=2&maintenance=1&board=16";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.7.0";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.7.0";
 import {
   OFFICE_BG_URL,
   OFFICE_FOCUS_X,
@@ -74,12 +74,14 @@ import {
   OFFICE_TABLES,
   assignOfficeSeats,
   emptyOfficeSeats,
+  officeNameKey,
+  officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
-} from "./office-seats.js?v=2.6.0";
-import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.6.0";
-import { initTheme } from "./theme.js?v=2.6.0";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.6.0";
+} from "./office-seats.js?v=2.7.0";
+import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.7.0";
+import { initTheme } from "./theme.js?v=2.7.0";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.7.0";
 
 initTheme();
 applyChatPreferences();
@@ -3824,15 +3826,8 @@ let officeResizeObserver = null;
 function buildOfficeStage(people, items, now) {
   const withState = people.map((person) => ({ person, state: officeStateOf(person, items, now) }));
   // 같은 이름의 비서가 여러 방에 있어도 한 자리에만 앉힌다(가장 최근에 움직인 한 명).
-  const nameKey = (person) => String(person.name ?? "").trim() || String(person.participant_id);
-  const recency = (person) => Math.max(Number(person.last_seen_at) || 0, Number(person.last_text_at) || 0);
-  const keepByName = new Map();
-  for (const entry of withState) {
-    const key = nameKey(entry.person);
-    const held = keepByName.get(key);
-    if (!held || recency(entry.person) > recency(held.person)) keepByName.set(key, entry);
-  }
-  const unique = withState.filter((entry) => keepByName.get(nameKey(entry.person)) === entry);
+  const unique = officeUniqueByName(withState.map((entry) => entry.person)).map((person) =>
+    withState.find((entry) => entry.person === person));
   const { seated, extra } = assignOfficeSeats(unique);
   const drag = { moved: false };
   const seatEls = [];
@@ -4054,8 +4049,17 @@ function renderOfficeBody(box = document.getElementById("office-body")) {
   }
   const now = Number(data.now) || nowSeconds();
   const items = data.items ?? [];
-  const people = [...(data.office ?? [])].sort((a, b) =>
+  const office = data.office ?? [];
+  // 같은 비서가 여러 방에 들어 있어도 지도 좌석과 아래 참가자 칩 모두 한 명당 하나만 보여 준다
+  // (이름 기준 대표 = 가장 최근에 움직인 참가자).
+  const people = officeUniqueByName(office).sort((a, b) =>
     OFFICE_STATES[officeStateOf(a, items, now)].rank - OFFICE_STATES[officeStateOf(b, items, now)].rank);
+  // 강조가 다른 방의 같은 이름 참가자를 가리키고 있으면 대표 참가자로 옮긴다.
+  if (state.officeFocus && !people.some((p) => p.participant_id === state.officeFocus)) {
+    const dropped = office.find((p) => p.participant_id === state.officeFocus);
+    const rep = dropped ? people.find((p) => officeNameKey(p) === officeNameKey(dropped)) : null;
+    state.officeFocus = rep ? rep.participant_id : null;
+  }
   box.appendChild(
     el("p", { className: "office-lead", text: "AI 비서들이 사무실에 모여 있어요. 캐릭터를 누르면 그 비서만 강조되고, 말풍선에는 지금 하는 일이 적혀요." }),
   );

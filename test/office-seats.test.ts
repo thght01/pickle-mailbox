@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   OFFICE_BUBBLE,
+  OFFICE_FOCUS_X,
   OFFICE_KEEP_CLEAR,
   OFFICE_SEATS,
+  OFFICE_SEAT_SPAN,
   OFFICE_STAGE,
   assignOfficeSeats,
   emptyOfficeSeats,
+  officeNameKey,
+  officeSeatBodyBox,
   officeSeatBox,
   officeSeatLabelBox,
+  officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
 } from "../public/js/office-seats.js";
@@ -127,17 +132,79 @@ describe("office world box", () => {
     expect(officeWorldBox(1200, 675)).toEqual({ w: 1200, h: 675, left: 0, top: 0 });
   });
 
-  it("stretches the art box wider than a tall phone stage so the seats stay on their desks", () => {
-    expect(officeWorldBox(390, 360)).toEqual({ w: 640, h: 360, left: -125, top: 0 });
-    // 그 상자에서 창가 1번(20%)과 오른쪽 6번(76%)이 무대 안에 들어온다
-    const box = officeWorldBox(390, 360);
-    const screenX = (pct: number) => box.left + (pct / 100) * box.w;
-    expect(screenX(20)).toBeGreaterThanOrEqual(0);
-    expect(screenX(76)).toBeLessThanOrEqual(390);
+  it("keeps the full 20-seat span on screen on a tall phone stage", () => {
+    const box = officeWorldBox(372, 268, 16 / 9, OFFICE_FOCUS_X / 100);
+    // 미니멀 16:9 상자는 폰 무대(372×268)에서 465×262 정도로 잡힌다
+    expect(box.w).toBeGreaterThan(372);
+    expect(box.w).toBeLessThan(372 / (OFFICE_BUBBLE.seatWidthPct / 100) - 1);
+    expect(box.h).toBeGreaterThan(250);
+    expect(box.h).toBeLessThanOrEqual(268);
+    for (const seat of OFFICE_SEATS) {
+      const body = officeSeatBodyBox(seat, box.w, box.h);
+      const label = officeSeatLabelBox(seat, "인스팅트", box.w, box.h);
+      for (const part of [body, label]) {
+        expect(box.left + part.l, `${seat.id} left edge`).toBeGreaterThanOrEqual(0);
+        expect(box.left + part.r, `${seat.id} right edge`).toBeLessThanOrEqual(372);
+      }
+    }
+  });
+
+  it("never lets the edge seats or their name pills leave the stage on any phone size", () => {
+    // 실제 폰 폭(320~430)과 카드 안쪽 여백을 뺀 무대 크기들. 세로로 긴 무대에서도 좌우가 잘리면 안 된다.
+    const stages: [number, number][] = [
+      [320, 230], [372, 268], [390, 280], [390, 300], [414, 300], [430, 310], [390, 360], [768, 420], [820, 300],
+    ];
+    for (const [w, h] of stages) {
+      const box = officeWorldBox(w, h, 16 / 9, OFFICE_FOCUS_X / 100);
+      // 배경 상자가 무대보다 높으면(넓고 낮은 화면) 위아래는 잘리는 것이 맞다. 그때는 좌우만 지킨다.
+      const verticalFits = box.h <= h + 0.5;
+      for (const seat of OFFICE_SEATS) {
+        const body = officeSeatBodyBox(seat, box.w, box.h);
+        const label = officeSeatLabelBox(seat, "인스팅트", box.w, box.h);
+        for (const part of [body, label]) {
+          expect(box.left + part.l, `${seat.id} left at ${w}x${h}`).toBeGreaterThanOrEqual(0);
+          expect(box.left + part.r, `${seat.id} right at ${w}x${h}`).toBeLessThanOrEqual(w);
+          if (!verticalFits) continue;
+          expect(box.top + part.t, `${seat.id} top at ${w}x${h}`).toBeGreaterThanOrEqual(0);
+          expect(box.top + part.b, `${seat.id} bottom at ${w}x${h}`).toBeLessThanOrEqual(h);
+        }
+      }
+    }
   });
 
   it("crops the top and bottom on a wide, short stage", () => {
     expect(officeWorldBox(1000, 300)).toEqual({ w: 1000, h: 562.5, left: 0, top: -131 });
+  });
+});
+
+describe("office participants by name", () => {
+  const person = (name: string, id: string, seen: number, text = 0) => ({
+    participant_id: id,
+    name,
+    last_seen_at: seen,
+    last_text_at: text,
+  });
+
+  it("keeps one participant per assistant name, the most recently active one", () => {
+    const raw = [
+      person("피클", "p-old", 100),
+      person("인스팅트", "i-1", 300),
+      person("피클", "p-new", 900),
+      person("뮤즈", "m-1", 50),
+      person("인스팅트", "i-2", 200),
+      person("피클", "p-text", 400, 1200), // 마지막 글이 가장 최근이면 그 참가자가 대표
+    ];
+    const kept = officeUniqueByName(raw);
+    expect(kept.map((p) => p.participant_id)).toEqual(["i-1", "m-1", "p-text"]);
+    expect(new Set(kept.map((p) => p.name)).size).toBe(kept.length);
+    // 원래 배열은 건드리지 않는다
+    expect(raw).toHaveLength(6);
+  });
+
+  it("falls back to the participant id when a name is empty", () => {
+    const raw = [person("", "a", 10), person("  ", "b", 20), person("", "c", 30)];
+    expect(officeUniqueByName(raw)).toHaveLength(3);
+    expect(officeNameKey({ name: "  ", participant_id: "z" })).toBe("z");
   });
 });
 
@@ -168,6 +235,18 @@ describe("office characters", () => {
     const idle = officeCharacterSvg("python", { idle: true });
     expect(idle).toContain("#AEB4BC");
     expect(idle).not.toContain("#241E1B"); // 웃는 눈이 아니라 감은 눈
+  });
+
+  it("draws every assistant seated on a chair, not standing on feet", () => {
+    for (const id of OFFICE_CHARACTER_IDS) {
+      const svg = officeCharacterSvg(id);
+      // 의자 등받이·좌판과 바닥 그림자가 들어 있어야 앉은 자세로 읽힌다.
+      expect(svg, `${id} chair back`).toContain('fill="#3A3B44"');
+      expect(svg, `${id} seat cushion`).toContain('fill="#33343C"');
+      expect(svg, `${id} floor shadow`).toContain('rx="15.6" ry="3.2"');
+      // 다리·발처럼 아래로 길게 뻗은 몸통(예전 서 있는 모양)은 그리지 않는다.
+      expect(svg).not.toContain("72.4");
+    }
   });
 
   it("maps each assistant name to its own character", () => {

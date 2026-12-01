@@ -122,18 +122,29 @@ const ACCENTS = {
   idle: { back: "", front: "" },
 };
 
-/** 캐릭터 SVG 문자열. idle 은 회색 장식(빈자리)이고 표정이 다르다. */
+/** 캐릭터 SVG 문자열. idle 은 회색 장식(빈자리)이고 표정이 다르다.
+ * 서 있는 그림이 아니라 **의자에 앉은 상반신**으로 그린다: 뒤에 등받이, 아래에 좌판과 바닥 그림자,
+ * 다리·발은 그리지 않고 팔은 무릎(책상) 위에 얹는다. 좌석 좌표가 의자 위라 몸이 의자에 얹혀 보인다. */
 export function officeCharacterSvg(id, { idle = false } = {}) {
   const key = idle ? "idle" : (FIGURE[id] ? id : "other");
   const c = FIGURE[key];
   const accent = ACCENTS[key] || ACCENTS.other;
   const face = idle ? idleFace : happyFace;
   return `<svg viewBox="0 0 64 80" xmlns="http://www.w3.org/2000/svg" focusable="false" aria-hidden="true">
-<ellipse cx="32" cy="74.6" rx="15" ry="3.4" fill="#0B0F14" opacity=".22"/>
-<path d="M32 33.6C21.4 33.6 14.6 42.6 14.6 54.2 14.6 65.4 22.2 72.4 32 72.4s17.4-7 17.4-18.2C49.4 42.6 42.6 33.6 32 33.6Z" fill="${c.body}"/>
-<path d="M32 33.6C21.4 33.6 14.6 42.6 14.6 54.2 14.6 65.4 22.2 72.4 32 72.4Z" fill="#0B0F14" opacity=".1"/>
-<ellipse cx="32" cy="57" rx="8.6" ry="9.4" fill="#FFFFFF" opacity=".18"/>
-<circle cx="15.2" cy="53.2" r="4.1" fill="${c.dark}"/><circle cx="48.8" cy="53.2" r="4.1" fill="${c.dark}"/>
+<ellipse cx="32" cy="74" rx="15.6" ry="3.2" fill="#0B0F14" opacity=".16"/>
+<path d="M18.6 35.6c0-3.4 2.4-5.8 5.6-5.8h15.6c3.2 0 5.6 2.4 5.6 5.8v21.8H18.6Z" fill="#3A3B44" opacity=".85"/>
+<path d="M18.6 35.6c0-3.4 2.4-5.8 5.6-5.8h15.6c3.2 0 5.6 2.4 5.6 5.8v2.4H18.6Z" fill="#767986" opacity=".55"/>
+<path d="M15.6 58h32.8c2.4 0 4.4 2 4.4 4.4v1.4c0 1.7-1.3 3-3 3H14.2c-1.7 0-3-1.3-3-3v-1.4c0-2.4 2-4.4 4.4-4.4Z" fill="#33343C" opacity=".9"/>
+<path d="M11.2 62.6h41.6v1.2c0 1.7-1.3 3-3 3H14.2c-1.7 0-3-1.3-3-3Z" fill="#22232A" opacity=".6"/>
+<ellipse cx="26.4" cy="60" rx="6" ry="4.8" fill="${c.body}"/>
+<ellipse cx="37.6" cy="60" rx="6" ry="4.8" fill="${c.body}"/>
+<path d="M32 36.2c-7.6 0-12.6 5.8-12.6 12.6 0 6.8 5.4 11.4 12.6 11.4s12.6-4.6 12.6-11.4c0-6.8-5-12.6-12.6-12.6Z" fill="${c.body}"/>
+<path d="M32 36.2c-7.6 0-12.6 5.8-12.6 12.6 0 6.8 5.4 11.4 12.6 11.4Z" fill="#0B0F14" opacity=".1"/>
+<ellipse cx="32" cy="50.4" rx="6.8" ry="6" fill="#FFFFFF" opacity=".16"/>
+<path d="M21.4 44.6c-2.6 3.6-2.6 8.2.2 10.8" fill="none" stroke="${c.dark}" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M42.6 44.6c2.6 3.6 2.6 8.2-.2 10.8" fill="none" stroke="${c.dark}" stroke-width="4.4" stroke-linecap="round"/>
+<ellipse cx="22.4" cy="57.6" rx="3.2" ry="2.6" fill="${c.head}"/>
+<ellipse cx="41.6" cy="57.6" rx="3.2" ry="2.6" fill="${c.head}"/>
 ${accent.back}
 <circle cx="32" cy="28" r="16.4" fill="${c.head}"/>
 <path d="M32 11.6A16.4 16.4 0 0 0 15.6 28 16.4 16.4 0 0 0 32 44.4Z" fill="#0B0F14" opacity=".07"/>

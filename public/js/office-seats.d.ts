@@ -20,10 +20,19 @@ export const OFFICE_BUBBLE: Readonly<{
 }>;
 export const OFFICE_STAGE: Readonly<{ width: number; height: number }>;
 export const OFFICE_FOCUS_X: number;
+export const OFFICE_SEAT_SPAN: Readonly<{ left: number; right: number }>;
+export function officeNameKey(person: { name?: string | null; participant_id?: string | null } | null | undefined): string;
+export function officeRecency(person: { last_seen_at?: number | string | null; last_text_at?: number | string | null } | null | undefined): number;
+export function officeUniqueByName<T extends { name?: string | null; participant_id?: string | null; last_seen_at?: number | string | null; last_text_at?: number | string | null }>(people: T[]): T[];
 export function officeWorldBox(stageW: number, stageH: number, aspect?: number, focusX?: number): OfficeWorldBox;
 export function officeSeatLabelBox(
   seat: OfficeSeat,
   name: string,
+  stageW?: number,
+  stageH?: number,
+): { l: number; r: number; t: number; b: number };
+export function officeSeatBodyBox(
+  seat: OfficeSeat,
   stageW?: number,
   stageH?: number,
 ): { l: number; r: number; t: number; b: number };

@@ -3341,25 +3341,27 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 .office-seat:hover .office-character { transform: translateY(-2px); }
 .office-seat.is-idle .office-character { pointer-events: none; cursor: default; }
 .office-seat.is-focus .office-character { transform: translateY(-2px); filter: drop-shadow(0 0 3px var(--accent)) drop-shadow(0 3px 4px rgba(0, 0, 0, .35)); }
-/* 이름 알약: 그림 위에서 라이트·다크 모두 또렷하게 — 어두운 반투명 + 흰 글자(고정 색). */
+/* 이름 알약: 그림 위에서 라이트·다크 모두 또렷하게 — 어두운 반투명 + 흰 글자(고정 색).
+   '스티커를 붙인' 느낌이 나지 않게 얇고 납작하게, 글자도 한 단계 작게 둔다. */
 .office-seat .office-name {
   position: relative;
   z-index: 3;
-  margin-top: -4px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #F7F8F6;
-  background: rgba(13, 17, 21, .76);
-  border: 1px solid rgba(255, 255, 255, .30);
+  margin-top: -3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  color: #F4F5F2;
+  background: rgba(15, 19, 24, .56);
+  border: 1px solid rgba(255, 255, 255, .16);
   border-radius: 999px;
-  padding: 0 7px;
-  line-height: 1.5;
+  padding: 0 6px;
+  line-height: 1.45;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, .55);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .45);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .22);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -3425,22 +3427,33 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 
 /* 지도 아래 막대: 참가자 칩 + 수다모드 */
 .office-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.office-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; min-width: 0; }
+/* 칩은 한 사람당 하나씩(app.js officeUniqueByName). 밝은/어두운 알약 판 안에 납작하게 늘어놓는다. */
+.office-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 4px;
+  flex: 1 1 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-subtle);
+}
 .office-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px 3px 4px;
-  border: 1px solid var(--line);
+  gap: 5px;
+  padding: 2px 9px 2px 3px;
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: var(--surface-subtle);
+  background: transparent;
   color: inherit;
-  font-size: var(--fs-13);
+  font-size: var(--fs-12);
   font-weight: 600;
   cursor: pointer;
 }
-.office-chip:hover { border-color: var(--line-strong); }
-.office-chip.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.office-chip:hover { border-color: var(--line-strong); background: var(--surface); }
+.office-chip.is-on { border-color: var(--accent); background: var(--surface); }
 .office-chip .avatar-sm { width: 18px; height: 18px; }
 .office-tools { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .office-chatty {
@@ -3465,12 +3478,14 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 @media (max-width: 720px) {
   .office-body { gap: var(--sp-2); }
   .office-lead { font-size: 12px; }
-  /* 지도 카드는 화면 폭을 꽉 쓰게 내보내 캐릭터·이름이 겹치지 않을 자리를 벌린다. */
+  /* 지도 카드는 화면 폭을 꽉 쓰게 내보내 캐릭터·이름이 겹치지 않을 자리를 벌린다.
+     무대는 폰에서도 20석이 좌우로 잘리지 않는 비율(가로:세로 ≈ 1.39)로 두고, JS(officeWorldBox)가
+     같은 비율로 배경 상자를 잡아 빈 띠 없이 꽉 채운다. */
   .office-card { padding: 8px; border-radius: 16px; gap: 8px; margin: 0 calc(-1 * var(--sp-3)); }
-  .office-stage { aspect-ratio: auto; height: clamp(290px, 77vw, 320px); border-radius: 12px; }
+  .office-stage { aspect-ratio: 372 / 268; height: auto; border-radius: 12px; }
   .office-seat { width: 13%; }
-  .office-seat .office-character { width: 42%; min-width: 22px; }
-  .office-seat .office-name { font-size: 9px; padding: 0 5px; margin-top: -6px; }
+  .office-seat .office-character { width: 46%; min-width: 22px; }
+  .office-seat .office-name { font-size: 9px; padding: 0 5px; margin-top: -2px; }
   .office-seat .office-bubble { max-width: 108px; font-size: 10px; padding: 2px 8px; bottom: calc(100% - 8px); }
   .office-card .office-bar { padding: 0 4px 2px; }
   /* 기본으로 띄우는 자리(JS pickOfficeBubbles)와 누른 자리만 연다. */
@@ -3478,8 +3493,9 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   .office-seat.is-focus .office-bubble { display: block; z-index: 7; }
   .office-zoom { top: 6px; right: 6px; gap: 4px; }
   .office-zoom-btn { width: 34px; height: 34px; font-size: 17px; }
-  .office-chips { flex: 1 1 100%; gap: 6px; }
-  .office-chip { font-size: var(--fs-12); padding: 2px 8px 2px 3px; }
+  .office-chips { gap: 4px; padding: 4px 5px; border-radius: 12px; }
+  .office-chip { font-size: var(--fs-12); padding: 2px 8px 2px 3px; gap: 4px; }
+  .office-chip .avatar-sm { width: 16px; height: 16px; }
   .office-chatty { font-size: var(--fs-13); padding: 6px 14px; }
   .office-hint { font-size: 11px; line-height: 1.45; text-align: center; }
   .office-tools { justify-content: center; }
