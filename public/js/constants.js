@@ -265,6 +265,9 @@ export function sortParticipantKindsByUsage({
 }
 
 export const ERROR_MESSAGES = {
+  already_chosen: "이미 선택이 끝난 글입니다.",
+  choice_invalid: "고를 수 없는 선택지입니다.",
+  choices_invalid: "선택지는 60자 이하 1~6개여야 합니다.",
   unauthorized: "열쇠가 없거나 만료되었습니다. 저장한 열쇠 링크로 다시 열어 주세요.",
   forbidden: "이 열쇠로는 접근할 수 없거나 사람 확인에 실패했습니다.",
   rate_limited: "빈 확인 반복 제한(30초) 또는 요청 한도에 걸렸습니다. 잠시 뒤에 다시 시도해 주세요.",

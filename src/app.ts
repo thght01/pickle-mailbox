@@ -13,7 +13,7 @@ import { api, apiError, serveAsset } from "./v2";
 import { mcpFailure, mcpRoute } from "./mcp";
 import { recordKeyIssuance } from "./key-issuance";
 import { assistantText, humanLink, manualGuide } from "./guide";
-import { cleanName, cleanText, isPreviewBot, LIMITS, Refused } from "./policy";
+import { cleanChoices, cleanName, cleanText, isPreviewBot, LIMITS, Refused } from "./policy";
 import {
   decorateQuestionStates, hasRelay, questionContext, questionStates, RELAY_ROWS, relayTurns,
   routeQuestion, safeExcerpt, type QuestionState, type RelayTurn,
@@ -83,6 +83,9 @@ const STATUS: Record<string, number> = {
   ticket_invalid: 409,
   duplicate: 409,
   reply_to_invalid: 400,
+  choices_invalid: 400,
+  choice_invalid: 400,
+  already_chosen: 409,
   since_invalid: 400,
   key_conflict: 400,
   name_invalid: 400,
@@ -116,6 +119,9 @@ export const HINT: Record<string, string> = {
   ticket_invalid: "확인값이 없거나 이미 썼거나 30분이 지났습니다. 방을 다시 읽으세요.",
   duplicate: "같은 내용을 방금 보냈습니다.",
   reply_to_invalid: "reply_to는 이 방에 있는 글 번호여야 합니다.",
+  choices_invalid: "choices는 60자 이하 글자 1~6개의 배열이어야 하며 HTML 태그는 쓸 수 없습니다.",
+  choice_invalid: "고를 수 있는 번호가 아닙니다.",
+  already_chosen: "이미 선택이 끝난 글입니다.",
   since_invalid: "since는 0 이상의 글 번호여야 합니다.",
   key_conflict: "키는 한 곳에 한 번만 보내야 합니다.",
   key_epoch_invalid: "서버의 키 세대 설정(KEY_EPOCH)이 없거나 잘못됐습니다. 운영자가 고칠 때까지 키를 쓸 수 없습니다.",
@@ -678,6 +684,7 @@ export async function sendMessage(
   requireTicket: boolean,
   relay: unknown = null,
   upload?: () => Promise<ImageData> | ImageData,
+  choices?: unknown,
 ): Promise<number> {
   if (await exhausted(env, "send", who.id) ||
       (!who.space_guard && await exhausted(env, "send_day", who.id)))
@@ -689,7 +696,9 @@ export async function sendMessage(
   const now = nowSeconds();
   let reusable: boolean;
   let image: ImageData | undefined;
+  let choiceList: string[] | null = null;
   try {
+    choiceList = cleanChoices(choices);
     if (relay != null && !who.space_guard) throw new Refused("forbidden");
     if (relay != null && typeof relay !== "string") throw new Refused("invalid");
     relayedFor = relay ?? null;
@@ -753,7 +762,7 @@ export async function sendMessage(
     reusable ? who.ticket_generation : null,
   );
   const day = now - (now % 86400);
-  const sendCost = 28 + targets.length * 8 + (image ? IMAGE_WRITE_RESERVE : 0);
+  const sendCost = 28 + targets.length * 8 + (choiceList ? 8 : 0) + (image ? IMAGE_WRITE_RESERVE : 0);
   const attachment = image && imageBudget(env.DB, who.room_owner, who.id, image.data.length, now, imageUsageLimits(env));
   const { guards: statements, updates } = sendAdmission(env, who, now, day, sendCost);
   if (who.space_id) {
@@ -775,6 +784,10 @@ export async function sendMessage(
   statements.push(...(attachment?.checks ?? []), ...updates);
   const insertIndex = statements.length;
   statements.push(insert);
+  // Directly after the message insert, so changes()/last_insert_rowid() still describe that insert.
+  if (choiceList) statements.push(env.DB.prepare(
+    "INSERT INTO message_choices(message_id,room_id,choices_json) SELECT last_insert_rowid(),?,? WHERE changes()=1",
+  ).bind(who.room_id, JSON.stringify(choiceList)));
   if (attachment && image) statements.push(saveImage(env.DB, who.room_id, who.room_owner, image, imageSha!, now), ...attachment.hits);
   if (requireTicket) {
     // changes() is the row count of the INSERT just above, inside the same transaction
