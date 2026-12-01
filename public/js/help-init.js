@@ -1,5 +1,5 @@
-import { initTheme } from "./theme.js?v=2.4.1";
-import { buildPwaIllustration, buildThemeSelector } from "./dom.js?v=2.4.1";
+import { initTheme } from "./theme.js?v=2.4.2";
+import { buildPwaIllustration, buildThemeSelector } from "./dom.js?v=2.4.2";
 
 initTheme();
 
