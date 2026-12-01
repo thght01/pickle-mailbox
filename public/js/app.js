@@ -74,11 +74,12 @@ import {
   OFFICE_TABLES,
   assignOfficeSeats,
   emptyOfficeSeats,
+  officeBubbleText,
   officeNameKey,
   officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
-} from "./office-seats.js?v=2.7.0";
+} from "./office-seats.js?v=2.7.0&board=18";
 import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.7.0";
 import { initTheme } from "./theme.js?v=2.7.0";
 import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.7.0";
@@ -3750,20 +3751,21 @@ function renderBoardBody(box = document.getElementById("board-body")) {
    ========================================================================= */
 const OFFICE_ACTIVE_SEC = 15 * 60;
 const OFFICE_STATES = {
-  working: { label: "열일 중", rank: 1 },
   review: { label: "검수 대기", rank: 0 },
-  resting: { label: "잠깐 쉬는 중", rank: 2 },
+  working: { label: "열일 중", rank: 1 },
+  meeting: { label: "회의 중", rank: 2 },
+  resting: { label: "잠깐 쉬는 중", rank: 3 },
+  off: { label: "끝", rank: 4 },
 };
+/** 비서가 ?a=in으로 직접 올린 상태(일하는중·쉬는중·회의중·끝). 활동 기반 추정보다 우선한다. */
+const OFFICE_MANUAL_STATES = { working: "working", resting: "resting", meeting: "meeting", off: "off" };
 
 function officeStateOf(person, items, now) {
   if (items.some((item) => item.assignee_id === person.participant_id && item.status === "review" && !item.action_state)) return "review";
+  const manual = OFFICE_MANUAL_STATES[person.status];
+  if (manual) return manual;
   const seen = Math.max(Number(person.last_seen_at) || 0, Number(person.last_text_at) || 0);
   return seen > 0 && now - seen <= OFFICE_ACTIVE_SEC ? "working" : "resting";
-}
-
-function officeBubbleText(person, stateId) {
-  if (!state.officeChatty) return OFFICE_STATES[stateId].label;
-  return person.last_text ? boardExcerpt(person.last_text, 36) : "아직 올린 글이 없어요";
 }
 
 function focusOfficePerson(id) {
@@ -3800,7 +3802,13 @@ function buildOfficeSeatFigure(entry, drag, { bubble = false } = {}) {
       style: `left:${seat.x}%;top:${seat.y}%`,
       onClick: () => { if (!drag.moved) focusOfficePerson(person.participant_id); },
     },
-    el("div", { className: "office-bubble", role: "status", text: officeBubbleText(person, stateId) }),
+    el("div", { className: "office-bubble", role: "status", text: officeBubbleText({
+          label: OFFICE_STATES[stateId].label,
+          status: person.status,
+          statusTask: person.status_task,
+          chatty: state.officeChatty,
+          excerpt: person.last_text ? boardExcerpt(person.last_text, 36) : "아직 올린 글이 없어요",
+        }) }),
     buildOfficeCharacter(characterId),
     el("span", { className: "office-name", text: person.name }),
   );

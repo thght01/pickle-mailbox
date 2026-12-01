@@ -15,6 +15,7 @@ import {
   officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
+  officeBubbleText,
 } from "../public/js/office-seats.js";
 import { officeCharacterId, officeCharacterSvg, OFFICE_CHARACTER_IDS } from "../public/js/office-characters.js";
 
@@ -183,6 +184,25 @@ describe("office participants by name", () => {
     name,
     last_seen_at: seen,
     last_text_at: text,
+  });
+
+  it("keeps the assistant's own task on the bubble in quiet and chatty modes", () => {
+    const base = { label: "회의 중", status: "meeting", statusTask: "주간 회의", excerpt: "마지막으로 올린 글" };
+    expect(officeBubbleText({ ...base, chatty: false })).toBe("회의 중 · 주간 회의");
+    expect(officeBubbleText({ ...base, chatty: true })).toBe("마지막으로 올린 글 · 주간 회의");
+    // 할 일이 없거나 직접 올린 상태가 아니면 말풍선은 그대로
+    expect(officeBubbleText({ ...base, statusTask: null, chatty: false })).toBe("회의 중");
+    expect(officeBubbleText({ ...base, status: null, chatty: false })).toBe("회의 중");
+    expect(officeBubbleText({ ...base, statusTask: null, chatty: true })).toBe("마지막으로 올린 글");
+  });
+
+  it("seats off-duty assistants at the tables and lounge like resting ones", () => {
+    const { seated } = assignOfficeSeats([
+      { state: "working", name: "w" }, { state: "off", name: "o" }, { state: "meeting", name: "m" }, { state: "resting", name: "r" },
+    ]);
+    expect(seated.map((s) => [s.name, s.seat.kind])).toEqual([
+      ["w", "desk"], ["o", "round"], ["m", "desk"], ["r", "round"],
+    ]);
   });
 
   it("keeps one participant per assistant name, the most recently active one", () => {

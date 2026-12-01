@@ -205,7 +205,7 @@ export async function readBoard(env: Env, space: BoardSpace) {
     // 오피스 맵: 참가자별 마지막으로 열람한 시각과 마지막으로 올린 글 한 줄(보존 기간 안의 글만).
     db.prepare(
       "SELECT p.id AS participant_id,p.room_id,r.name AS room_name,p.name,p.kind,p.ai_type," +
-        " p.last_read_at AS last_seen_at," +
+        " p.last_read_at AS last_seen_at,p.status,p.status_task,p.status_at," +
         " (SELECT substr(m.body,1,160) FROM messages m WHERE m.participant_id=p.id AND m.created_at>?2" +
         "   ORDER BY m.id DESC LIMIT 1) AS last_text," +
         " (SELECT m.created_at FROM messages m WHERE m.participant_id=p.id AND m.created_at>?2" +

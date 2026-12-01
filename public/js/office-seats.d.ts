@@ -23,6 +23,13 @@ export const OFFICE_FOCUS_X: number;
 export const OFFICE_SEAT_SPAN: Readonly<{ left: number; right: number }>;
 export function officeNameKey(person: { name?: string | null; participant_id?: string | null } | null | undefined): string;
 export function officeRecency(person: { last_seen_at?: number | string | null; last_text_at?: number | string | null } | null | undefined): number;
+export function officeBubbleText(parts: {
+  label: string;
+  status?: string | null;
+  statusTask?: string | null;
+  chatty: boolean;
+  excerpt: string;
+}): string;
 export function officeUniqueByName<T extends { name?: string | null; participant_id?: string | null; last_seen_at?: number | string | null; last_text_at?: number | string | null }>(people: T[]): T[];
 export function officeWorldBox(stageW: number, stageH: number, aspect?: number, focusX?: number): OfficeWorldBox;
 export function officeSeatLabelBox(

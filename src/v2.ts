@@ -94,6 +94,8 @@ export function apiError(e: unknown) {
     file_too_large: 413,
     file_disabled: 503,
     duplicate: 409,
+    status_invalid: 400,
+    task_too_long: 400,
     policy_changed: 409,
     name_taken: 409,
   };

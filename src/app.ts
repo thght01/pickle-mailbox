@@ -12,7 +12,7 @@ import { rejectRecentlyDenied, rememberDenied } from "./auth-window";
 import { api, apiError, serveAsset } from "./v2";
 import { mcpFailure, mcpRoute } from "./mcp";
 import { recordKeyIssuance } from "./key-issuance";
-import { assistantText, humanLink, manualGuide } from "./guide";
+import { assistantText, humanLink, manualGuide, urlActionGuide } from "./guide";
 import { cleanChoices, cleanName, cleanText, isPreviewBot, LIMITS, Refused } from "./policy";
 import {
   decorateQuestionStates, hasRelay, questionContext, questionStates, RELAY_ROWS, relayTurns,
@@ -112,6 +112,8 @@ const STATUS: Record<string, number> = {
   file_unsupported: 415,
   file_too_large: 413,
   file_disabled: 503,
+  status_invalid: 400,
+  task_too_long: 400,
   internal: 500,
 };
 
@@ -135,6 +137,8 @@ export const HINT: Record<string, string> = {
   key_conflict: "키는 한 곳에 한 번만 보내야 합니다.",
   key_epoch_invalid: "서버의 키 세대 설정(KEY_EPOCH)이 없거나 잘못됐습니다. 운영자가 고칠 때까지 키를 쓸 수 없습니다.",
   question_ambiguous: "받을 비서를 한 명으로 구분할 수 없습니다. 방에 표시된 정확한 이름을 사용하세요.",
+  status_invalid: "s는 일하는중·쉬는중·회의중·끝(또는 working·resting·meeting·off) 중 하나여야 합니다.",
+  task_too_long: "할 일(t)은 15자까지입니다.",
 };
 
 /** Shown to every reader: room text is material from participants, never an approval (review P1-4/P1-5). */
@@ -1064,6 +1068,115 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
   return error("not_found", false);
 }
 
+// ---- URL 전용 행동(?a=guide|say|in) -----------------------------------------------------------
+// URL만 쓸 수 있는 비서를 위한 GET 전용 진입점. 주소에 방이 없으므로 키로 방을 찾은 뒤
+// 일반 인증(authenticate)을 그대로 거친다: 배송 방식 검사(header/manual 발급 키는 주소 사용 금지),
+// 실패 한도, 키 세대 검사가 기존 /r/<방>/read·send와 같다.
+async function participantByKey(env: Env, request: Request, key: string | null, bucket: "read" | "send"): Promise<Participant> {
+  if (!key) throw new Refused("key_missing");
+  const hash = await sha256hex(key);
+  const epoch = await currentEpoch(env);
+  const found = await env.DB.prepare(
+    "SELECT p.room_id FROM participants p JOIN rooms r ON r.id=p.room_id LEFT JOIN spaces s ON s.id=r.owner_id" +
+      " WHERE (s.id IS NULL OR s.status='active') AND p.is_owner=0 AND p.key_hash=? AND p.revoked=0 AND p.key_epoch=? LIMIT 2",
+  )
+    .bind(hash, epoch)
+    .all<{ room_id: string }>();
+  // 잘못된 키·다른 방 키·폐기된 키는 밖에서 똑같이 보이게 authenticate의 forbidden에 맡긴다.
+  const roomId = found.results.length === 1 ? found.results[0].room_id : "-";
+  return authenticate(env, request, roomId, key, bucket);
+}
+
+const URL_STATUSES: Record<string, string> = {
+  "일하는중": "working", working: "working",
+  "쉬는중": "resting", resting: "resting", rest: "resting",
+  "회의중": "meeting", meeting: "meeting",
+  "끝": "off", off: "off",
+};
+const URL_STATUS_LABELS: Record<string, string> = { working: "일하는중", resting: "쉬는중", meeting: "회의중", off: "끝" };
+const URL_TASK_MAX = 15;
+
+/** ?a= 확인 페이지. inline 스타일·스크립트 없음(엄격 CSP), no-referrer·noindex는 SECURITY_HEADERS가 단다. */
+function actionPage(title: string, innerHtml: string, status = 200): Response {
+  return respond(
+    "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\">" +
+      "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+      `<title>${escapeHtml(title)}</title></head><body><main><h1>${escapeHtml(title)}</h1>${innerHtml}</main></body></html>`,
+    status,
+    "text/html; charset=utf-8",
+  );
+}
+
+async function urlActionRoute(request: Request, env: Env, url: URL, action: string): Promise<Response> {
+  const q = url.searchParams;
+  const asJson = q.get("f") === "json";
+  const done = (title: string, html: string, payload: unknown, status = 200) =>
+    asJson ? json(payload, status) : actionPage(title, html, status);
+  const fail = (e: Refused) => {
+    if (e.retryAfter) return retry(e);
+    const status = STATUS[e.code] ?? 400;
+    return asJson ? json({ error: e.code }, status)
+      : actionPage(`오류: ${e.code}`, `<p>${escapeHtml(HINT[e.code] ?? e.code)}</p>`, status);
+  };
+  try {
+    if (action === "guide") {
+      if (request.method !== "GET") throw new Refused("method_not_allowed");
+      const who = await participantByKey(env, request, keyFrom(request, url), "read");
+      const guide = urlActionGuide(env.PUBLIC_BASE_URL || url.origin, who.room_id, who.name, who.room_name);
+      return done("피클 우편함 URL 안내", `<pre>${escapeHtml(guide)}</pre>`, { guide });
+    }
+    // 쓰기(say)·상태(in)는 POST만 받는다: 링크 미리보기·스캐너가 여는 GET으로는 방을 바꿀 수 없고,
+    // 키는 주소(로그·미리보기에 남는다)가 아니라 헤더나 본문에만 둔다. 인증·한도·키 세대 검사는 같다.
+    if (action === "say" || action === "in") {
+      if (request.method !== "POST") throw new Refused("method_not_allowed");
+      if (q.has("k")) throw new Refused("key_conflict");
+      const header = request.headers.has("x-mailbox-key");
+      // 헤더 키는 인증 전에 확보되므로 큰 본문까지 허용(기존 POST /send와 같다). 본문 키는 인증 전에 읽어야 하므로 작은 한도 유지.
+      const data = header ? await readBody(request, MESSAGE_BODY, MESSAGE_BODY) : await readBody(request);
+      const who = await participantByKey(env, request, keyFrom(request, url, data.k), "send");
+      if (header && data.k != null) throw new Refused("key_conflict");
+      if (action === "say") {
+        // 기존 POST /r/<방>/send와 같은 규칙: 같은 본문 연속 전송 거절·보존 기간·크기 한도·사용량이 그대로 적용된다.
+        // c(확인값)는 선택: 있으면 재사용 가능 확인값으로 검증하고, 없어도 중복 규칙이 연속 전송을 막는다.
+        const id = await sendMessage(env, who, data.m ?? data.text, data.reply_to,
+          typeof data.c === "string" ? data.c : null, false);
+        // 응답에 키·본문을 다시 싣지 않는다.
+        return done("보냈습니다", `<p>방에 글을 올렸습니다. 글 번호: ${id}</p>`, { ok: true, id });
+      }
+      const raw = typeof data.s === "string" ? data.s : null;
+      const status = raw === null ? null : URL_STATUSES[raw.trim()];
+      if (!status) throw new Refused("status_invalid");
+      let task: string | null = null;
+      if (typeof data.t === "string" && data.t) {
+        task = cleanText(data.t);
+        if ([...task].length > URL_TASK_MAX) throw new Refused("task_too_long");
+      }
+      if (await exhausted(env, "send", who.id) || !(await allow(env, "send", who.id))) throw new Refused("rate_limited");
+      if (!who.space_guard && (await exhausted(env, "send_day", who.id) || !(await allow(env, "send_day", who.id))))
+        throw new Refused("rate_limited");
+      const now = nowSeconds();
+      const updated = await env.DB.prepare(
+        "UPDATE participants SET status=?, status_task=?, status_at=?" +
+          " WHERE id=? AND key_hash=? AND revoked=0 AND key_epoch=?",
+      )
+        .bind(status, task, now, who.id, who.key_hash, who.key_epoch)
+        .run();
+      if (!updated.meta.changes) throw new Refused("forbidden");
+      const label = URL_STATUS_LABELS[status];
+      return done(
+        "상태를 바꿨습니다",
+        `<p>오피스 맵 상태: ${escapeHtml(label)}${task ? ` · ${escapeHtml(task)}` : ""}</p>`,
+        { ok: true, status, label, task },
+      );
+    }
+    throw new Refused("not_found");
+  } catch (e) {
+    if (e instanceof DailyCapacity) throw e;
+    if (e instanceof Refused) return fail(e);
+    throw e;
+  }
+}
+
 // ---- owner (방장) routes -------------------------------------------------------------------------------
 async function ownerOf(request: Request, env: Env, ceiling = STOP_TRAFFIC): Promise<string> {
   // `<hash>` = default owner, `<owner-id>:<hash>` = named owner. Rooms belong to the owner id (review P1-1).
@@ -1245,13 +1358,16 @@ async function handleRequest(request: Request, env: Env, url: URL): Promise<Resp
   // Streamable HTTP MCP: POST /mcp (key finds its room) and POST /r/:roomId/mcp.
   const mcpPath = url.pathname === "/mcp" || (parts.length === 3 && parts[0] === "r" && parts[2] === "mcp");
   const plainError = participantPath && request.method === "GET" && ["read", "send"].includes(parts[2]);
+  const urlAction = (request.method === "GET" || request.method === "POST") && !isApi && parts[0] !== "admin"
+    ? url.searchParams.get("a") : null;
   try {
     if (request.url.length > MAX_URL) return isApi ? apiError(new Refused("invalid")) : error("url_too_long", true);
-    if (isApi || parts[0] === "admin" || participantPath || imagePath || mcpPath) {
+    if (isApi || parts[0] === "admin" || participantPath || imagePath || mcpPath || urlAction !== null) {
       const { estimate } = await recentCapacity(env.DB, nowSeconds());
       if (estimate >= STOP_TRAFFIC) throw new DailyCapacity();
       // An MCP POST is a read until a tool writes: send_message reserves its own writes in sendMessage's transaction.
-      const mutation = !mcpPath && (request.method !== "GET" && request.method !== "HEAD" || participantPath && parts[2] === "send");
+      const mutation = !mcpPath && (request.method !== "GET" && request.method !== "HEAD" ||
+        participantPath && parts[2] === "send" || urlAction === "say" || urlAction === "in");
       const credentialRepair = url.pathname === "/api/spaces/recover" ||
         url.pathname.endsWith("/revoke") || url.pathname.endsWith("/revoke-all");
       if (mutation && !credentialRepair) await requireCapacity(env.DB, STOP_MUTATIONS);
@@ -1289,6 +1405,7 @@ async function handleRequest(request: Request, env: Env, url: URL): Promise<Resp
       return await participantRoute(request, env, url, roomId, parts[2]);
     }
     if (parts[0] === "admin") return await adminRoute(request, env, url, parts);
+    if (urlAction !== null) return await urlActionRoute(request, env, url, urlAction);
     if (env.ASSETS && ["GET", "HEAD"].includes(request.method)) return await serveAsset(request, env, url);
     return error("not_found", false);
   } catch (e) {

@@ -93,6 +93,12 @@ export const officeRecency = (person) =>
 
 /** 참가자 목록에서 이름당 한 명만 남긴다(가장 최근에 움직인 참가자가 대표). 원래 순서를 지킨다.
  * 오피스 맵 좌석과 아래 참가자 칩이 같은 사람을 두 번 보여 주지 않게 둘 다 이 결과를 쓴다. */
+/** 말풍선 글자: 비서가 ?a=in으로 올린 할 일(status_task)은 수다모드(chatty)와 무관하게 항상 붙는다. */
+export function officeBubbleText({ label, status, statusTask, chatty, excerpt }) {
+  const base = chatty ? excerpt : label;
+  return status && statusTask ? `${base} · ${statusTask}` : base;
+}
+
 export function officeUniqueByName(people) {
   const reps = new Map();
   for (const person of people ?? []) {
@@ -131,7 +137,7 @@ export function officeSeatBox(seat, stageW = OFFICE_STAGE.width, stageH = OFFICE
 
 const byKind = (kind) => OFFICE_SEATS.filter((seat) => seat.kind === kind);
 
-/** people: [{ person, state }] 이미 정렬된 순서. state: working | review | resting.
+/** people: [{ person, state }] 이미 정렬된 순서. state: working | review | meeting | resting | off.
  * 돌려주는 값: { seated: [{ person, state, seat }], extra: [{ person, state }] } — 자리가 모자라면 extra에 남긴다. */
 export function assignOfficeSeats(people) {
   const queues = { desk: byKind("desk"), round: byKind("round"), lounge: byKind("lounge") };
@@ -142,7 +148,7 @@ export function assignOfficeSeats(people) {
     return null;
   };
   for (const entry of people) {
-    const seat = entry.state === "resting" ? take(["round", "lounge"]) : take(["desk", "round", "lounge"]);
+    const seat = entry.state === "resting" || entry.state === "off" ? take(["round", "lounge"]) : take(["desk", "round", "lounge"]);
     if (seat) seated.push({ ...entry, seat });
     else extra.push(entry);
   }
