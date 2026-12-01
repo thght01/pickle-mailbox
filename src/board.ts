@@ -14,6 +14,10 @@ export const BOARD_STATUS_LABELS: Record<BoardStatus, string> = {
   review: "승인 대기",
   done: "완료",
 };
+export const BOARD_ACTION_STATES = ["pending", "done", "passed"] as const;
+export type BoardActionState = (typeof BOARD_ACTION_STATES)[number];
+export const BOARD_URL_CHARS = 500;
+export const BOARD_TAG_CHARS = 80;
 export const BOARD_ITEM_LIMIT = 300;
 export const BOARD_TITLE_CHARS = 160;
 export const BOARD_NOTE_CHARS = 1000;
@@ -38,6 +42,9 @@ export interface BoardItem {
   assignee_name: string | null;
   due_date: string | null;
   note: string | null;
+  action_url: string |null;
+  action_tags: string | null;
+  action_state: BoardActionState | null;
   room_id: string | null;
   room_name: string | null;
   source_message_id: number | null;
@@ -46,10 +53,10 @@ export interface BoardItem {
 }
 
 const ITEM_COLUMNS =
-  "b.id,b.title,b.status,b.assignee_id,b.assignee_name,b.due_date,b.note,b.room_id," +
+  "b.id,b.title,b.status,b.assignee_id,b.assignee_name,b.due_date,b.note,b.action_url,b.action_tags,b.action_state,b.room_id," +
   " COALESCE(r.name,b.room_name) AS room_name,b.source_message_id,b.created_at,b.updated_at";
 const ITEM_RETURNING =
-  "id,title,status,assignee_id,assignee_name,due_date,note,room_id,room_name,source_message_id,created_at,updated_at";
+  "id,title,status,assignee_id,assignee_name,due_date,note,action_url,action_tags,action_state,room_id,room_name,source_message_id,created_at,updated_at";
 
 function lineText(value: unknown, limit: number): string {
   if (typeof value !== "string") throw new Refused("invalid");
@@ -75,6 +82,34 @@ function noteText(value: unknown): string | null {
   }
   if ([...text].length > BOARD_NOTE_CHARS) throw new Refused("invalid");
   return text;
+}
+
+/** 열 링크는 http(s)만, 공백·제어문자 없이 한 줄. 비밀 주소(열쇠가 든 링크)는 넣지 않는다. */
+function urlOf(value: unknown): string | null {
+  if (value === null || value === undefined|| value === "") return null;
+  if (typeof value !== "string" || [...value].length > BOARD_URL_CHARS || /[\s\u0000-\u001f\u007f-\u009f]/u.test(value))
+    throw new Refused("invalid");
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Refused("invalid");
+  }
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) throw new Refused("invalid");
+  return value;
+}
+
+function tagsOf(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") throw new Refused("invalid");
+  if (!value.trim()) return null;
+  return lineText(value, BOARD_TAG_CHARS);
+}
+
+function actionStateOf(value: unknown): BoardActionState | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "string" || !(BOARD_ACTION_STATES as readonly string[]).includes(value)) throw new Refused("invalid");
+  return value as BoardActionState;
 }
 
 function statusOf(value: unknown, fallback?: BoardStatus): BoardStatus {
@@ -180,15 +215,18 @@ export async function readBoard(env: Env, space: BoardSpace) {
   const itemRows = items.results as unknown as BoardItem[];
   const counts: Record<BoardStatus | "total", number> = { todo: 0, doing: 0, review: 0, done: 0, total: itemRows.length };
   for (const item of itemRows) if (item.status in counts) counts[item.status] += 1;
+  const action = { pending: 0, done: 0, passed: 0 };
+  for (const item of itemRows) if (item.action_state) action[item.action_state] += 1;
   return json({
     items: itemRows,
     counts,
+    action,
     rooms: roomRows.map((room) => ({
       ...room,
       assistants: seatRows.filter((seat) => seat.room_id === room.room_id),
     })),
     reports: reports.results,
-    limits: { items: BOARD_ITEM_LIMIT, title_chars: BOARD_TITLE_CHARS, note_chars: BOARD_NOTE_CHARS },
+    limits: { items: BOARD_ITEM_LIMIT, title_chars: BOARD_TITLE_CHARS, note_chars: BOARD_NOTE_CHARS, url_chars: BOARD_URL_CHARS, tag_chars: BOARD_TAG_CHARS },
     now,
   });
 }
@@ -200,6 +238,10 @@ export async function createBoardItem(env: Env, space: BoardSpace, body: Body) {
   const status = statusOf(body.status, "todo");
   const note = noteText(body.note);
   const due = dateOf(body.due_date);
+  const actionUrl = urlOf(body.action_url);
+  const actionTags = tagsOf(body.action_tags);
+  let actionState = actionStateOf(body.action_state);
+  if (actionState === null && (actionUrl !== null || actionTags !== null)) actionState = "pending";
   const room = await roomIn(env, space, body.room_id);
   const assignee = await assigneeIn(env, space, body.assignee_id);
   let source: number | null = null;
@@ -215,8 +257,8 @@ export async function createBoardItem(env: Env, space: BoardSpace, body: Body) {
     space.guard,
     db.prepare(
       "INSERT INTO board_items(space_id,room_id,room_name,title,status,assignee_id,assignee_name,due_date,note," +
-        " source_message_id,created_at,updated_at)" +
-        " SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11" +
+        " source_message_id,created_at,updated_at,action_url,action_tags,action_state)" +
+        " SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11,?12,?13,?14" +
         " WHERE (SELECT COUNT(*) FROM board_items WHERE space_id=?1)<" + BOARD_ITEM_LIMIT +
         " RETURNING " + ITEM_RETURNING,
     ).bind(
@@ -231,6 +273,9 @@ export async function createBoardItem(env: Env, space: BoardSpace, body: Body) {
       note,
       source,
       now,
+      actionUrl,
+      actionTags,
+      actionState,
     ),
   ]).catch((e) => {
     throw refusal(e) ?? e;
@@ -252,6 +297,14 @@ export async function updateBoardItem(env: Env, space: BoardSpace, itemId: numbe
   if (body.status !== undefined) push("status", statusOf(body.status));
   if (body.note !== undefined) push("note", noteText(body.note));
   if (body.due_date !== undefined) push("due_date", dateOf(body.due_date));
+  const url = body.action_url !== undefined ? urlOf(body.action_url) : undefined;
+  const tags = body.action_tags !== undefined ? tagsOf(body.action_tags) : undefined;
+  if (url !== undefined) push("action_url", url);
+  if (tags !== undefined) push("action_tags", tags);
+  if (body.action_state !== undefined) push("action_state", actionStateOf(body.action_state));
+  // Adding a link or tags to a plain task puts it in the queue, like create does. An existing state (done/passed)
+  // is kept, and an explicit action_state in the same request wins.
+  else if ((url ?? null) !== null || (tags ?? null) !== null) changes.push("action_state=COALESCE(action_state,'pending')");
   if (body.room_id !== undefined) {
     const room = await roomIn(env, space, body.room_id);
     push("room_id", room?.id ?? null);

@@ -3176,3 +3176,14 @@ button.conn-pill-main:focus-visible {
     scroll-snap-align: start;
   }
 }
+
+.board-actions {
+  border: 1px solid color-mix(in srgb, var(--accent, #4a7) 40%, var(--line));
+  border-radius: var(--radius);
+  padding: var(--sp-3);
+}
+.board-action-card.is-finished { opacity: 0.65; }
+.board-tag { font-weight: 600; }
+a.board-action-link { text-decoration: none; display: inline-flex; align-items: center; }
+.board-actions-finished { margin-top: var(--sp-3); }
+.board-actions-finished > summary { cursor: pointer; font-size: var(--fs-13); color: var(--muted); margin-bottom: var(--sp-2); }
