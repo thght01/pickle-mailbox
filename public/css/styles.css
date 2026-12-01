@@ -3197,11 +3197,10 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   border-radius: var(--radius);
   /* 맨 위 층: public/img/office-bg.png (없으면 건너뜀). 아래 층: 기본 바닥 */
   background-image:
-    url("/img/office-bg.png"),
     linear-gradient(90deg, rgba(0,0,0,.05) 1px, transparent 1px),
     linear-gradient(rgba(0,0,0,.05) 1px, transparent 1px),
     linear-gradient(135deg, #e9efe6, #dfe8dd);
-  background-size: cover, 48px 48px, 48px 48px, auto;
+  background-size: 48px 48px, 48px 48px, auto;
   background-position: center;
   border: 1px solid var(--line);
   overflow: auto;
@@ -3256,3 +3255,79 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 .office-footer { position: sticky; bottom: 0; padding: var(--sp-3) 0 0; }
 .board-action-card .board-card-actions .mini-action-btn { border: 1px solid var(--line); padding: 6px 12px; }
 .board-action-done { background: var(--accent); color: #fff; border-color: transparent !important; }
+
+/* 16:9 오피스 무대 (넓은 화면). 좁은 화면은 아래 책상 목록(.office-grid)을 쓴다. */
+.office-stage {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: linear-gradient(135deg, #eef3ea, #dde7da);
+  background-size: cover;
+  background-position: center;
+  border: 1px solid var(--line);
+}
+.office-stage[data-bg="image"] .office-spot,
+.office-stage[data-bg="image"] .office-table { display: none; }
+.office-spot {
+  position: absolute;
+  width: 5%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 8px;
+  background: rgba(60, 90, 70, .16);
+  border: 1px dashed rgba(60, 90, 70, .35);
+}
+.office-spot[data-kind="lounge"] { border-radius: 50%; background: rgba(150, 110, 70, .18); }
+.office-table {
+  position: absolute;
+  width: 11%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(150, 110, 70, .28);
+  border: 1px solid rgba(110, 80, 50, .4);
+}
+.office-seat {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 12%;
+  min-width: 0;
+}
+.office-seat .office-bubble {
+  position: absolute;
+  bottom: calc(100% - 4px);
+  width: max-content;
+  max-width: 130px;
+  margin: 0;
+  padding: 3px 7px;
+  font-size: 11px;
+  z-index: 2;
+}
+.office-seat .office-bubble-line { -webkit-line-clamp: 1; }
+.office-seat .office-name {
+  font-size: 11px;
+  background: rgba(255,255,255,.8);
+  border-radius: 6px;
+  padding: 0 4px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.office-seat[data-state="resting"] { opacity: .8; }
+.office-extra { margin: var(--sp-2) 0 0; }
+.office-grid { display: none; }
+@media (max-width: 720px) {
+  .office-stage-wrap { display: none; }
+  .office-grid { display: grid; }
+}
+
+.office-seat[data-side="r"] .office-bubble { left: calc(50% + 22px); bottom: auto; top: 50%; transform: translateY(-70%); }
+.office-seat[data-side="l"] .office-bubble { right: calc(50% + 22px); left: auto; bottom: auto; top: 50%; transform: translateY(-70%); }
+.office-seat[data-side="r"] .office-bubble::after,
+.office-seat[data-side="l"] .office-bubble::after { display: none; }
+.office-seat[data-side="t"] .office-bubble { left: 50%; transform: translateX(-50%); }

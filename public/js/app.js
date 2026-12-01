@@ -63,8 +63,9 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=3";
+} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=4";
 import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.1";
+import { OFFICE_ASPECT, OFFICE_BG_URL, OFFICE_SEATS, OFFICE_TABLES, assignOfficeSeats } from "./office-seats.js?v=2.4.1";
 import { initTheme } from "./theme.js?v=2.4.1";
 import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.1";
 
@@ -3712,6 +3713,56 @@ function buildOfficeDesk(person, items, now) {
   );
 }
 
+/** 16:9 무대: 배경 그림 위에 자리표(office-seats.js) 좌표대로 아바타와 말풍선을 놓는다.
+ * 그림이 없으면 CSS 바닥과 자리 표시(책상·원탁)를 대신 그려서 자리 위치가 그대로 읽힌다. */
+function buildOfficeSeatFigure(entry, items, now) {
+  const { person, state: stateId, seat } = entry;
+  const meta = kindMeta(person);
+  const line = person.last_text ? boardExcerpt(person.last_text, 40) : "아직 올린 글이 없어요";
+  return el(
+    "div",
+    {
+      className: "office-seat",
+      dataset: { state: stateId, seat: seat.id, kind: seat.kind, side: seat.side },
+      style: `left:${seat.x}%;top:${seat.y}%`,
+    },
+    el(
+      "div",
+      { className: "office-bubble", role: "status" },
+      el("strong", { className: "office-bubble-state", text: OFFICE_STATES[stateId].label }),
+      el("span", { className: "office-bubble-line", text: line }),
+    ),
+    buildAvatar(person.name, meta.id, "avatar-sm", null),
+    el("span", { className: "office-name", text: person.name }),
+  );
+}
+
+function buildOfficeStage(people, items, now) {
+  const withState = people.map((person) => ({ person, state: officeStateOf(person, items, now) }));
+  const { seated, extra } = assignOfficeSeats(withState);
+  const stage = el(
+    "div",
+    { className: "office-stage", style: `aspect-ratio:${OFFICE_ASPECT}`, role: "group", "aria-label": "오피스 평면도" },
+    // 배경 그림이 없을 때만 보이는 자리 표시
+    ...OFFICE_SEATS.map((seat) =>
+      el("span", { className: "office-spot", dataset: { kind: seat.kind }, style: `left:${seat.x}%;top:${seat.y}%`, "aria-hidden": "true" })),
+    ...OFFICE_TABLES.map((table) =>
+      el("span", { className: "office-table", style: `left:${table.x}%;top:${table.y}%`, "aria-hidden": "true" })),
+    ...seated.map((entry) => buildOfficeSeatFigure(entry, items, now)),
+  );
+  const probe = new Image();
+  probe.onload = () => {
+    stage.dataset.bg = "image";
+    stage.style.backgroundImage = `url("${OFFICE_BG_URL}")`;
+  };
+  probe.src = OFFICE_BG_URL;
+  const wrap = el("div", { className: "office-stage-wrap" }, stage);
+  if (extra.length) {
+    wrap.appendChild(el("p", { className: "field-hint office-extra", text: `자리가 없어 목록으로만: ${extra.map((e) => e.person.name).join(", ")}` }));
+  }
+  return wrap;
+}
+
 function renderOfficeBody(box = document.getElementById("office-body")) {
   if (!box) return;
   clearNode(box);
@@ -3739,7 +3790,10 @@ function renderOfficeBody(box = document.getElementById("office-body")) {
       "div",
       { className: "office-floor" },
       people.length
-        ? el("div", { className: "office-grid" }, ...people.map((p) => buildOfficeDesk(p, items, now)))
+        ? [
+            buildOfficeStage(people, items, now),
+            el("div", { className: "office-grid" }, ...people.map((p) => buildOfficeDesk(p, items, now))),
+          ]
         : el("p", { className: "board-empty", text: "아직 참가자가 없습니다." }),
     ),
   );
