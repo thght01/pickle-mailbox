@@ -25,6 +25,10 @@ export function el(tag, attrs = null, ...children) {
         for (const [dk, dv] of Object.entries(v)) {
           if (dv !== null && dv !== undefined) node.dataset[dk] = String(dv);
         }
+      } else if (k === "style") {
+        // 위치·비율처럼 값이 매번 달라지는 스타일은 CSSOM으로 넣는다. style 속성은 엄격 CSP(default-src 'self')가
+        // 막아 브라우저가 무시하므로, 속성 대신 node.style에 바로 쓴다(CSSOM 쓰기는 CSP 대상이 아니다).
+        node.style.cssText = String(v);
       } else if (k.startsWith("on") && typeof v === "function") {
         node.addEventListener(k.slice(2).toLowerCase(), v);
       } else if (v === true) {
