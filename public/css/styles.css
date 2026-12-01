@@ -3326,6 +3326,8 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 .office-seat .office-bubble-line { -webkit-line-clamp: 1; }
 /* 이름 라벨: 2.5D 그림 위에서 라이트·다크 모드 모두 또렷하게 — 어두운 반투명 알약 + 흰 글자(고정 색이라 테마와 무관하게 대비가 유지된다). */
 .office-seat .office-name {
+  position: relative;
+  z-index: 3;
   font-size: 11px;
   font-weight: 700;
   color: #F7F8F6;
@@ -3353,8 +3355,14 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 /* 모바일: 지도·칩·수다모드·핵심 액션 큐를 위에서 아래로 한 화면에 담는다. 카드 목록으로 바꾸지 않는다. */
 @media (max-width: 720px) {
   .office-floor { padding: 6px; border-radius: 12px; }
-  .office-seat .office-name { font-size: 9.5px; padding: 0 5px; }
-  .office-seat .office-bubble { max-width: 96px; font-size: 9.5px; padding: 2px 6px; }
+  .office-seat { width: 13%; }
+  /* 좁은 화면은 자리가 붙어 있어 아바타·이름을 한 단계 작게 잡아 겹침을 줄인다. */
+  .office-seat .avatar-sm { width: 20px; height: 20px; border-width: 1.5px; }
+  .office-seat .office-name { font-size: 9px; padding: 0 3px; }
+  /* 좁은 화면에서는 상태 말풍선을 기본으로 접어 이름을 가리지 않게 한다. 지금 검수 대기인 자리와 누른 자리만 연다. */
+  .office-seat .office-bubble { display: none; max-width: 104px; font-size: 9.5px; padding: 2px 6px; }
+  .office-seat[data-state="review"] .office-bubble,
+  .office-seat.is-focus .office-bubble { display: block; z-index: 6; }
   .office-zoom { top: 6px; right: 6px; gap: 4px; }
   .office-zoom-btn { width: 34px; height: 34px; font-size: 17px; }
   .office-bar { gap: 6px; margin-top: var(--sp-2); }
@@ -3456,6 +3464,9 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 }
 .office-chatty[aria-checked="true"] { background: var(--accent); color: #fff; border-color: transparent; }
 .office-focus-line { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--fs-13); }
+/* 수다모드와 안내 한 줄: 칩 아래에 나란히 놓는다. */
+.office-tools { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.office-hint { margin: 0; flex: 1 1 240px; min-width: 160px; }
 .office-body .board-actions { margin-top: var(--sp-3); }
 
 /* 그림이 없을 때만: 네온 사인 자리(비워 두는 곳)와 원탁 크기 */
@@ -3473,3 +3484,21 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 .office-table { width: 10%; }
 /* 지도가 아래 막대·처리함 때문에 눌려 잘리지 않게: 높이는 16:9 비율대로 두고 페이지가 스크롤한다. */
 .office-body .office-floor { flex: 0 0 auto; overflow: hidden; min-height: 0; }
+
+/* 좁은 화면 마지막 정리: 위쪽 .office-seat .office-bubble 규칙(display:block)보다 세게 잡아
+   상태 말풍선을 기본으로 접고, 검수 대기 자리와 누른 자리만 연다. */
+@media (max-width: 720px) {
+  .office-stage .office-seat .office-bubble { display: none; }
+  .office-stage .office-seat[data-state="review"] .office-bubble,
+  .office-stage .office-seat.is-focus .office-bubble { display: block; z-index: 6; }
+  /* 칩 -> 수다모드(가운데) -> 안내 한 줄 순서 */
+  .office-tools { justify-content: center; }
+  .office-tools .office-chatty { order: -1; }
+  .office-tools .office-hint { flex-basis: 100%; text-align: center; }
+}
+
+/* 자리 요소의 투명한 사각형 전체가 눌림을 가로채지 않게: 아바타·이름만 누를 수 있게 한다(자리가 붙은 좁은 화면에서 엉뚱한 자리가 잡히던 문제). */
+.office-seat { pointer-events: none; }
+.office-seat .avatar,
+.office-seat .office-name { pointer-events: auto; }
+.office-seat .office-bubble { pointer-events: none; }
