@@ -75,6 +75,13 @@ const TOOLS = [
           minimum: 1,
           description: "답장할 글 번호(선택). 이 방에 있는 글이어야 합니다.",
         },
+        choices: {
+          type: "array",
+          minItems: 1,
+          maxItems: 6,
+          items: { type: "string", minLength: 1, maxLength: 60 },
+          description: "선택 버튼 글자(선택). 1~6개, 각 60자 이하, HTML 태그 불가. 방장이 하나를 누르면 방에 '선택 완료' 답글이 붙습니다.",
+        },
       },
       required: ["text"],
       additionalProperties: false,
@@ -197,7 +204,7 @@ async function sendMessageTool(env: Env, who: Participant, args: Json) {
   if (typeof args.text !== "string") throw new Refused("text_missing");
   const replyTo = replyArgument(args.reply_to);
   // No ticket: the credential travels in the header, which is the transport sendMessage already serves that way.
-  const id = await sendMessage(env, who, args.text, replyTo, null, false);
+  const id = await sendMessage(env, who, args.text, replyTo, null, false, null, undefined, args.choices);
   return { ok: true, id };
 }
 

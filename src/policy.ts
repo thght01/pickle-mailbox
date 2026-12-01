@@ -46,6 +46,22 @@ export function cleanText(value: unknown): string {
   return text;
 }
 
+export const MAX_CHOICES = 6;
+export const MAX_CHOICE_CHARS = 60;
+const HTML_TAG = /<\/?[a-z!][^>]*>/i;
+
+/** Choice-button labels: undefined/null means no buttons; otherwise 1..6 plain-text labels of at most 60 characters. */
+export function cleanChoices(value: unknown): string[] | null {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_CHOICES) throw new Refused("choices_invalid");
+  return value.map((item) => {
+    let label: string;
+    try { label = cleanText(item); } catch { throw new Refused("choices_invalid"); }
+    if ([...label].length > MAX_CHOICE_CHARS || HTML_TAG.test(label)) throw new Refused("choices_invalid");
+    return label;
+  });
+}
+
 const NAME = /^[\p{L}\p{N} _.-]+$/u;
 
 export function cleanName(value: unknown): string {

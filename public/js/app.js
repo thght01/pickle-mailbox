@@ -1672,6 +1672,52 @@ function renderRoomListItems(listBox) {
   }
 }
 
+// 선택 버튼 카드: 방장만 누를 수 있고(손님·비서는 눌러도 서버가 거절하므로 비활성), 한 번 고르면 끝난다.
+// 글자는 textContent로만 넣는다(el의 text).
+function buildChoiceButtons(m, { room, isGuest, auth, isCurrent, scrollBox }) {
+  const chosen = Number.isInteger(m.choices.chosen_index) ? m.choices.chosen_index : null;
+  const wrap = el("div", { className: "msg-choices", role: "group", "aria-label": "선택지" });
+  const note = el("div", { className: "msg-choices-note", role: "status" });
+  const buttons = m.choices.options.map((label, index) => {
+    const btn = el("button", {
+      type: "button",
+      className: "msg-choice-btn" + (chosen === index ? " is-chosen" : ""),
+      "aria-pressed": chosen === index ? "true" : "false",
+      disabled: chosen !== null || isGuest,
+      text: (chosen === index ? "✓ " : "") + label,
+      onClick: async () => {
+        if (chosen !== null || isGuest || !isCurrent()) return;
+        buttons.forEach((b) => { b.disabled = true; });
+        note.textContent = "";
+        try {
+          await apiRequest(
+            `/api/rooms/${encodeURIComponent(room.room_id)}/messages/${m.id}/choose`,
+            { ...auth, method: "POST", body: { index } },
+          );
+        } catch (err) {
+          if (!isCurrent()) return;
+          if (isAuthRefusal(err)) { handleDefinitiveAuthRefusal(err, false); return; }
+          if (err?.code === "already_chosen") {
+            note.textContent = errorMessage(err);
+            await pollCurrentRoom(true, false);
+            return;
+          }
+          buttons.forEach((b) => { b.disabled = false; });
+          note.textContent = errorMessage(err);
+          return;
+        }
+        if (!isCurrent()) return;
+        m.choices = { ...m.choices, chosen_index: index };
+        renderMessagesTimeline(scrollBox);
+        await pollCurrentRoom(false);
+      },
+    });
+    return btn;
+  });
+  wrap.append(...buttons, note);
+  return wrap;
+}
+
 function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) {
   imageViewer.resetViewport();
   const oldTop = scrollBox.scrollTop;
@@ -1900,6 +1946,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
         },
       }) : null,
       m.text ? bodyNode : null,
+      m.choices ? buildChoiceButtons(m, { room, isGuest, auth, isCurrent, scrollBox }) : null,
       buildQuestionStatus(m, isGuest),
     );
 

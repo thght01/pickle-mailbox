@@ -77,6 +77,9 @@ export function apiError(e: unknown) {
     signup_closed: 503,
     key_epoch_invalid: 503,
     invalid: 400,
+    choices_invalid: 400,
+    choice_invalid: 400,
+    already_chosen: 409,
     question_ambiguous: 400,
     image_invalid: 400,
     image_unsupported: 415,
@@ -268,6 +271,10 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
         (latest !== null && before !== null)) throw new Refused("since_invalid");
     const boundary = latest === "1" ? Number.MAX_SAFE_INTEGER : before === null ? undefined : Number(before);
     const [page, more, , questions, turns, next, previous] = await readWithTicket(env, who, sinceOf(url), false, boundary);
+    const choiceRows = page.length ? (await env.DB.prepare(
+      "SELECT message_id,choices_json,chosen_index FROM message_choices WHERE room_id=? AND message_id IN (SELECT value FROM json_each(?))",
+    ).bind(room, JSON.stringify(page.map(({ id }) => id))).all<{ message_id: number; choices_json: string; chosen_index: number | null }>()).results : [];
+    const choiceOf = new Map(choiceRows.map((c) => [c.message_id, { options: JSON.parse(c.choices_json) as string[], chosen_index: c.chosen_index }]));
     return json({
       room: { id: room, name: who.room_name, image_revision: who.image_revision },
       retention_days: who.retention_days,
@@ -286,6 +293,7 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
         ...m,
         text: body,
         relay_label: m.relayed_for ? "사용자가 대신 올림" : null,
+        ...(choiceOf.has(m.id) ? { choices: choiceOf.get(m.id) } : {}),
       })),
     });
   }
@@ -297,8 +305,51 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
     null,
     false,
     body.relayed_for,
+    undefined,
+    body.choices,
   );
   return json({ ok: true, id });
+}
+
+/** 선택 버튼 카드: 방장(공간 열쇠)만 한 번 고를 수 있다. 상태 변경과 "선택 완료" 답글은 한 배치(트랜잭션)다. */
+async function chooseMessage(env: Env, space: Space, room: string, rawId: string, body: Body) {
+  const db = env.DB;
+  const id = imageMessageId(rawId);
+  const index = body.index;
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index > 5) throw new Refused("choice_invalid");
+  const now = nowSeconds();
+  const guards = [
+    space.guard,
+    requireSql(db, "not_found", "EXISTS(SELECT 1 FROM rooms WHERE id=? AND owner_id=?)", room, space.id),
+    retentionGuard(db, space.id, space.retentionDays, space.retentionRev),
+  ];
+  const cutoff = retentionCutoff(space.retentionDays, now);
+  const card = await db.prepare(
+    "SELECT c.choices_json,c.chosen_index FROM message_choices c JOIN messages m ON m.id=c.message_id" +
+      " WHERE c.message_id=? AND c.room_id=? AND m.room_id=? AND m.created_at>? AND" +
+      " EXISTS(SELECT 1 FROM rooms WHERE id=? AND owner_id=?)",
+  ).bind(id, room, room, cutoff, room, space.id).first<{ choices_json: string; chosen_index: number | null }>();
+  if (!card) throw new Refused("not_found");
+  if (card.chosen_index !== null) throw new Refused("already_chosen");
+  const label = (JSON.parse(card.choices_json) as string[])[index];
+  if (label === undefined) throw new Refused("choice_invalid");
+  const owner = await db.prepare("SELECT id FROM participants WHERE room_id=? AND is_owner=1 AND revoked=0")
+    .bind(room).first<{ id: string }>();
+  if (!owner) throw new Refused("not_found");
+  const text = "✅ 선택 완료: " + label;
+  const results = await db.batch<{ id: number }>([
+    ...guards,
+    db.prepare(
+      "UPDATE message_choices SET chosen_index=?1,chosen_by=?2,chosen_at=?3 WHERE message_id=?4 AND room_id=?5 AND chosen_index IS NULL RETURNING message_id",
+    ).bind(index, owner.id, now, id, room),
+    db.prepare(
+      "INSERT INTO messages (room_id, participant_id, body, body_hash, created_at, reply_to)" +
+        " SELECT ?1,?2,?3,?4,?5,?6 WHERE changes()=1 RETURNING id",
+    ).bind(room, owner.id, text, await sha256hex(text), now, id),
+  ]).catch(e => { throw refusal(e) ?? e; });
+  const reply = results.at(-1)?.results[0];
+  if (!reply) throw new Refused("already_chosen");
+  return json({ ok: true, chosen_index: index, reply_id: reply.id });
 }
 
 async function mySpace(env: Env, space: Space, action: string, method: string, body: Body) {
@@ -720,6 +771,7 @@ export async function api(request: Request, env: Env, url: URL) {
     ];
     return loadImage(db, guards, room, imageMessageId(tail[0]), retentionCutoff(who.retention_days, nowSeconds()));
   }
+  const chooseRoute = root === "rooms" && Boolean(room) && part === "messages" && tail.length === 2 && tail[1] === "choose" && method === "POST";
   if (messageRoute)
     return messages(request, env, url, room, body, space);
   if (answerRoute) return answers(request, env, room, tail[0], space);
@@ -739,6 +791,7 @@ export async function api(request: Request, env: Env, url: URL) {
   }
   if (!space) throw new Refused(memberKey ? "forbidden" : "unauthorized");
   // \ud604\ud669\ud310\uc740 \uacf5\uac04 \uc8fc\uc778\uc758 \uc5f4\uc1e0 \ud558\ub098\ub85c\ub9cc \uc77d\uace0 \uc4f4\ub2e4(\ube44\uc11c\u00b7\ucd08\ub300 \uc190\ub2d8 \uc5f4\uc1e0 \uc81c\uc678).
+  if (chooseRoute) return chooseMessage(env, space, room, tail[0], body);
   if (root === "board") {
     if (!room && method === "GET") return readBoard(env, space);
     if (!room && method === "POST") return createBoardItem(env, space, body);
