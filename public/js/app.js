@@ -63,9 +63,9 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=7";
+} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=8";
 import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.1";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, clampView, panBy, zoomAt } from "./office-view.js?v=2.4.1";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.4.1";
 import { OFFICE_ASPECT, OFFICE_BG_URL, OFFICE_KEEP_CLEAR, OFFICE_SEATS, OFFICE_TABLES, assignOfficeSeats } from "./office-seats.js?v=2.4.1";
 import { initTheme } from "./theme.js?v=2.4.1";
 import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.1";
@@ -3724,7 +3724,7 @@ function officeBubbleText(person, stateId) {
 }
 
 function focusOfficePerson(id) {
-  state.officeFocus = state.officeFocus === id ? null : id;
+  state.officeFocus = chipFocusNext(state.officeFocus, id);
   renderOfficeBody();
 }
 
@@ -3865,7 +3865,7 @@ pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, sx: event.cl
   return wrap;
 }
 
-/** 지도 아래 막대: 참가자 칩(누르면 강조, 강조된 상태에서 한 번 더 누르면 그 대화로) + 수다모드 스위치. */
+/** 지도 아래 막대: 참가자 칩(누르면 강조, 강조된 칩을 한 번 더 누르면 강조 해제) + 수다모드 스위치. 대화로 가는 건 강조 줄의 "대화 열기" 버튼. */
 function buildOfficeBar(people) {
   const focus = state.officeFocus;
   const focused = people.find((p) => p.participant_id === focus) ?? null;

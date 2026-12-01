@@ -23,3 +23,9 @@ export function zoomAt(view, factor, px, py, width, height) {
 export function panBy(view, dx, dy, width, height) {
   return clampView({ s: view.s, x: view.x + dx, y: view.y + dy }, width, height);
 }
+
+/** 참가자 칩 클릭 한 번의 결과: 같은 칩이면 강조 해제, 다른 칩이면 그 칩 강조.
+ * 대화로 가는 동작은 칩이 아니라 아래 막대의 "대화 열기" 버튼만 담당한다. */
+export function chipFocusNext(focus, id) {
+  return focus === id ? null : id;
+}
