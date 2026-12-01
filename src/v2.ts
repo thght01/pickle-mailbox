@@ -337,8 +337,22 @@ async function chooseMessage(env: Env, space: Space, room: string, rawId: string
     .bind(room).first<{ id: string }>();
   if (!owner) throw new Refused("not_found");
   const text = "✅ 선택 완료: " + label;
+  // The auto-reply is a message from the room owner, so it is charged like any other post, in this same batch:
+  // the space's daily post quota, the owner participant's per-minute send limit, and their counters. Write capacity
+  // is already reserved by the 64-point charge spaceCredential takes for every non-GET space request.
+  const day = now - (now % 86400);
+  const [sendLimit, sendWindow] = LIMITS.send;
+  const windowStart = now - (now % sendWindow);
+  const hit = (bucket: string, subject: string, start: number) => db.prepare(
+    "INSERT INTO rate_hits(bucket,subject,window_start,count) SELECT ?,?,?,1 WHERE changes()=1" +
+      " ON CONFLICT(bucket,subject,window_start) DO UPDATE SET count=count+1",
+  ).bind(bucket, subject, start);
   const results = await db.batch<{ id: number }>([
     ...guards,
+    db.prepare("INSERT INTO space_post_assertion(failure) SELECT 'quota' WHERE " +
+      dayCount + ">=(SELECT daily_post_limit FROM spaces WHERE id=?)")
+      .bind("space_posts", space.id, day, space.id),
+    requireSql(db, "rate_limited", dayCount + "<?", "send", owner.id, windowStart, sendLimit),
     db.prepare(
       "UPDATE message_choices SET chosen_index=?1,chosen_by=?2,chosen_at=?3 WHERE message_id=?4 AND room_id=?5 AND chosen_index IS NULL RETURNING message_id",
     ).bind(index, owner.id, now, id, room),
@@ -346,8 +360,16 @@ async function chooseMessage(env: Env, space: Space, room: string, rawId: string
       "INSERT INTO messages (room_id, participant_id, body, body_hash, created_at, reply_to)" +
         " SELECT ?1,?2,?3,?4,?5,?6 WHERE changes()=1 RETURNING id",
     ).bind(room, owner.id, text, await sha256hex(text), now, id),
-  ]).catch(e => { throw refusal(e) ?? e; });
-  const reply = results.at(-1)?.results[0];
+    hit("space_posts", space.id, day),
+    hit("send", owner.id, windowStart),
+  ]).catch(async e => {
+    if (String(e).includes("CHECK constraint failed: space_post_quota")) {
+      const limit = await db.prepare("SELECT daily_post_limit FROM spaces WHERE id=?").bind(space.id).first<number>("daily_post_limit");
+      throw new DailyCapacity(now, "space_posts", limit ?? SPACE_LIMITS.messages_per_day);
+    }
+    throw refusal(e) ?? e;
+  });
+  const reply = results.at(-3)?.results[0];
   if (!reply) throw new Refused("already_chosen");
   return json({ ok: true, chosen_index: index, reply_id: reply.id });
 }

@@ -119,6 +119,35 @@ describe("choice-button cards", () => {
     expect(messages.find((m) => m.id === id)!.choices.chosen_index).toBe(0);
   });
 
+  it("two parallel choices: exactly one wins, one reply, one post charged", async () => {
+    const f = await fixture();
+    const id = await card(f);
+    const posts = async () => (await db.prepare("SELECT COALESCE(SUM(count),0) AS n FROM rate_hits WHERE bucket='space_posts'").first<Json>())!.n as number;
+    const before = await posts();
+    const [a, b] = await Promise.all([choose(f.owner.key, f.roomA.room_id, id, 0), choose(f.owner.key, f.roomA.room_id, id, 1)]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const winner = a.status === 200 ? 0 : 1;
+    const messages = await listOf(f.owner.key, f.roomA.room_id);
+    expect(messages.filter((m) => String(m.text).startsWith("✅ 선택 완료")).length).toBe(1);
+    expect(messages.find((m) => m.id === id)!.choices.chosen_index).toBe(winner);
+    expect(await posts()).toBe(before + 1);
+  });
+
+  it("the auto-reply is charged to the daily post quota in the same transaction", async () => {
+    const f = await fixture();
+    const id = await card(f);
+    await db.prepare("UPDATE spaces SET daily_post_limit=1 WHERE id=(SELECT owner_id FROM rooms WHERE id=?)").bind(f.roomA.room_id).run();
+    const res = await choose(f.owner.key, f.roomA.room_id, id, 0);
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(429);
+    const row = await db.prepare("SELECT chosen_index FROM message_choices WHERE message_id=?").bind(id).first<Json>();
+    expect(row!.chosen_index).toBeNull();
+    const messages = await listOf(f.owner.key, f.roomA.room_id);
+    expect(messages.some((m) => String(m.text).startsWith("✅ 선택 완료"))).toBe(false);
+    // raising the quota lets the same card be chosen afterwards
+    await db.prepare("UPDATE spaces SET daily_post_limit=500 WHERE id=(SELECT owner_id FROM rooms WHERE id=?)").bind(f.roomA.room_id).run();
+    await ok(choose(f.owner.key, f.roomA.room_id, id, 2));
+  });
+
   it("blocks participants, other rooms, other spaces and bad indexes", async () => {
     const f = await fixture();
     const id = await card(f);
