@@ -1661,20 +1661,22 @@
 /* Per-participant bubble colors: each sender's bubble takes the colour of their avatar badge (kind).
    Tint = badge colour mixed into the surface, so body text keeps the normal --text contrast in light and dark;
    the left edge uses the AA-checked --kind-*-name colour. Own messages (.is-mine) keep the accent bubble.
-   Written with :not(.is-mine) and an attribute selector so it wins over every chat skin. */
-.chat-pane .msg-row[data-kind]:not(.is-mine) .msg-bubble {
+   Rows without data-kind (settings preview, search results) fall back to the "other" colour via the var()
+   fallbacks, so their left edge keeps the same >=3:1 contrast. Written with :not(.is-mine) so it wins over
+  every chat skin. */
+.chat-pane .msg-row:not(.is-mine) .msg-bubble {
   background: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 13%, var(--surface));
   border-color: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 28%, var(--surface));
   border-left: 4px solid var(--bubble-kind-name, var(--kind-other-name));
   color: var(--text);
 }
-:root[data-theme="dark"] .chat-pane .msg-row[data-kind]:not(.is-mine) .msg-bubble {
+:root[data-theme="dark"] .chat-pane .msg-row:not(.is-mine) .msg-bubble {
   background: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 24%, var(--surface));
   border-color: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 40%, var(--surface));
   border-left-color: var(--bubble-kind-name, var(--kind-other-name));
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .chat-pane .msg-row[data-kind]:not(.is-mine) .msg-bubble {
+  :root:not([data-theme="light"]) .chat-pane .msg-row:not(.is-mine) .msg-bubble {
     background: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 24%, var(--surface));
     border-color: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 40%, var(--surface));
     border-left-color: var(--bubble-kind-name, var(--kind-other-name));

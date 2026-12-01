@@ -14,7 +14,8 @@ const PAGE = `<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <link rel="stylesheet" href="/css/tokens.css"><link rel="stylesheet" href="/css/styles.css"><link rel="stylesheet" href="/css/chat-skins.css">
 </head><body><div class="app-shell"><main class="chat-pane"><div class="messages-scroll" id="scroll"></div></main></div>
 <script>
-const KINDS=["human","claude","chatgpt","gemini","pickle","hark","vooy","cue","keyring","muse","instinct","other"];
+// null은 data-kind가 없는 기본 행: 어떤 kind 스타일도 안 타는 기본 말풍선도 같은 기준을 지켜야 한다.
+const KINDS=["human","claude","chatgpt","gemini","pickle","hark","vooy","cue","keyring","muse","instinct","other",null];
 const SKINS=["pickle","arsen","sunlit","sky","workspace","forest"];
 const cv=document.createElement("canvas");cv.width=cv.height=1;const cx=cv.getContext("2d",{willReadFrequently:true});
 function rgba(c){cx.clearRect(0,0,1,1);cx.fillStyle="#000";cx.fillStyle=c;cx.fillRect(0,0,1,1);const d=cx.getImageData(0,0,1,1).data;return[d[0],d[1],d[2],d[3]/255];}
@@ -27,12 +28,13 @@ for(const theme of["light","dark"])for(const skin of SKINS){
  document.documentElement.dataset.theme=theme;document.documentElement.dataset.chatSkin=skin;
  const s=document.getElementById("scroll");s.innerHTML="";
  for(const mine of [false,true])for(const k of KINDS){
-  const row=document.createElement("article");row.className="msg-row"+(mine?" is-mine":"");row.dataset.kind=k;
-  row.innerHTML='<div class="msg-col"><span class="sender-name" data-kind="'+k+'">이름</span><div class="msg-bubble"><p>본문</p></div></div>';
+  const row=document.createElement("article");row.className="msg-row"+(mine?" is-mine":"");
+  if(k!==null)row.dataset.kind=k;
+  row.innerHTML='<div class="msg-col"><span class="sender-name"'+(k===null?"":' data-kind="'+k+'"')+'>이름</span><div class="msg-bubble"><p>본문</p></div></div>';
   s.appendChild(row);
   const bub=row.querySelector(".msg-bubble"),name=row.querySelector(".sender-name"),cs=getComputedStyle(bub);
   const bg=solidBg(bub),pane=solidBg(s);
-  out.push({theme,skin,kind:k,mine,
+  out.push({theme,skin,kind:k===null?"(default)":k,mine,
    text:ratio(over(rgba(cs.color),bg),bg),
    name:mine?null:ratio(over(rgba(getComputedStyle(name).color),pane),pane),
    edge:mine?null:ratio(over(rgba(cs.borderLeftColor),pane),bg)});
