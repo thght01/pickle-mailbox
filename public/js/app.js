@@ -63,8 +63,9 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=4";
+} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=5";
 import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.1";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, clampView, panBy, zoomAt } from "./office-view.js?v=2.4.1";
 import { OFFICE_ASPECT, OFFICE_BG_URL, OFFICE_SEATS, OFFICE_TABLES, assignOfficeSeats } from "./office-seats.js?v=2.4.1";
 import { initTheme } from "./theme.js?v=2.4.1";
 import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.1";
@@ -128,6 +129,9 @@ const state = {
   // 📊 현황판 탭 — 대화와 오가며 쓰는 업무 보드
   boardOpen: false,
   boardTab: "board", // "board" | "office"
+  officeView: { s: 1, x: 0, y: 0 },
+  officeChatty: false, // 수다모드: 말풍선에 마지막 대화 한 줄
+  officeFocus: null, // 강조 중인 참가자 id
   board: null, // { items, counts, rooms, reports, limits, now }
   boardLoading: false,
   boardError: "",
@@ -3439,7 +3443,7 @@ async function setActionState(item, next) {
   }
 }
 
-function buildActionCard(item) {
+function buildActionCard(item, linkLabel = "링크 열기") {
   const pending = item.action_state === "pending";
   const safeUrl = /^https?:\/\//i.test(item.action_url ?? "") ? item.action_url : null;
   const tags = actionTagList(item);
@@ -3455,7 +3459,7 @@ function buildActionCard(item) {
       pending
         ? [
             safeUrl
-              ? el("a", { className: "mini-action-btn board-action-link", href: safeUrl, target: "_blank", rel: "noopener noreferrer" }, "링크 열기")
+              ? el("a", { className: "mini-action-btn board-action-link", href: safeUrl, target: "_blank", rel: "noopener noreferrer" }, linkLabel)
               : null,
             el("button", { type: "button", className: "mini-action-btn board-action-done", onClick: () => void setActionState(item, "done") }, "완료"),
             el("button", { type: "button", className: "mini-action-btn board-action-pass", onClick: () => void setActionState(item, "passed") }, "패스"),
@@ -3468,7 +3472,7 @@ function buildActionCard(item) {
   );
 }
 
-function buildActionQueue(items) {
+function buildActionQueue(items, { title = (n) => `지금 내 손이 필요한 일 (${n}건 남음)`, linkLabel = "링크 열기" } = {}) {
   const queued = items.filter((item) => item.action_state);
   if (!queued.length) return null;
   const pending = queued.filter((item) => item.action_state === "pending");
@@ -3479,17 +3483,17 @@ function buildActionQueue(items) {
     el(
       "div",
       { className: "board-section-head" },
-      el("h2", { className: "board-section-title", text: `지금 내 손이 필요한 일 (${pending.length}건 남음)` }),
+      el("h2", { className: "board-section-title", text: title(pending.length) }),
     ),
     pending.length
-      ? el("div", { className: "board-col-list" }, ...pending.map(buildActionCard))
+      ? el("div", { className: "board-col-list" }, ...pending.map((item) => buildActionCard(item, linkLabel)))
       : el("p", { className: "board-empty", text: "지금 처리할 일이 없습니다." }),
     finished.length
       ? el(
           "details",
           { className: "board-actions-finished" },
           el("summary", { text: `처리한 일 ${finished.length}건` }),
-          el("div", { className: "board-col-list" }, ...finished.map(buildActionCard)),
+          el("div", { className: "board-col-list" }, ...finished.map((item) => buildActionCard(item, linkLabel))),
         )
       : null,
   );
@@ -3675,7 +3679,7 @@ const OFFICE_ACTIVE_SEC = 15 * 60;
 const OFFICE_STATES = {
   working: { label: "열일 중", rank: 1 },
   review: { label: "검수 대기", rank: 0 },
-  resting: { label: "쉬는 중", rank: 2 },
+  resting: { label: "잠깐 쉬는 중", rank: 2 },
 };
 
 function officeAgo(seconds, now) {
@@ -3713,47 +3717,139 @@ function buildOfficeDesk(person, items, now) {
   );
 }
 
+/** 말풍선 글: 수다모드 OFF는 상태, ON은 마지막으로 올린 글 한 줄. */
+function officeBubbleText(person, stateId) {
+  if (!state.officeChatty) return OFFICE_STATES[stateId].label;
+  return person.last_text ? boardExcerpt(person.last_text, 36) : "아직 올린 글이 없어요";
+}
+
+function focusOfficePerson(id) {
+  state.officeFocus = state.officeFocus === id ? null : id;
+  renderOfficeBody();
+}
+
+function openOfficeChat(person) {
+  if (person?.room_id) void selectRoom(person.room_id, true);
+}
+
 /** 16:9 무대: 배경 그림 위에 자리표(office-seats.js) 좌표대로 아바타와 말풍선을 놓는다.
  * 그림이 없으면 CSS 바닥과 자리 표시(책상·원탁)를 대신 그려서 자리 위치가 그대로 읽힌다. */
-function buildOfficeSeatFigure(entry, items, now) {
+function buildOfficeSeatFigure(entry, drag) {
   const { person, state: stateId, seat } = entry;
   const meta = kindMeta(person);
-  const line = person.last_text ? boardExcerpt(person.last_text, 40) : "아직 올린 글이 없어요";
+  const focus = state.officeFocus;
   return el(
     "div",
     {
-      className: "office-seat",
-      dataset: { state: stateId, seat: seat.id, kind: seat.kind, side: seat.side },
+      className: `office-seat${focus === person.participant_id ? " is-focus" : ""}${focus && focus !== person.participant_id ? " is-dim" : ""}`,
+      dataset: { state: stateId, seat: seat.id, kind: seat.kind, participant: person.participant_id },
       style: `left:${seat.x}%;top:${seat.y}%`,
+      onClick: () => { if (!drag.moved) focusOfficePerson(person.participant_id); },
     },
-    el(
-      "div",
-      { className: "office-bubble", role: "status" },
-      el("strong", { className: "office-bubble-state", text: OFFICE_STATES[stateId].label }),
-      el("span", { className: "office-bubble-line", text: line }),
-    ),
+    el("div", { className: "office-bubble", role: "status", text: officeBubbleText(person, stateId) }),
     buildAvatar(person.name, meta.id, "avatar-sm", null),
     el("span", { className: "office-name", text: person.name }),
   );
 }
 
+function officeButton(label, text, onClick) {
+  return el("button", { type: "button", className: "office-zoom-btn", "aria-label": label, title: label, onClick }, text);
+}
+
 function buildOfficeStage(people, items, now) {
   const withState = people.map((person) => ({ person, state: officeStateOf(person, items, now) }));
   const { seated, extra } = assignOfficeSeats(withState);
-  const stage = el(
+  const drag = { moved: false };
+  const world = el(
     "div",
-    { className: "office-stage", style: `aspect-ratio:${OFFICE_ASPECT}`, role: "group", "aria-label": "오피스 평면도" },
-    // 배경 그림이 없을 때만 보이는 자리 표시
+    { className: "office-world" },
     ...OFFICE_SEATS.map((seat) =>
       el("span", { className: "office-spot", dataset: { kind: seat.kind }, style: `left:${seat.x}%;top:${seat.y}%`, "aria-hidden": "true" })),
     ...OFFICE_TABLES.map((table) =>
       el("span", { className: "office-table", style: `left:${table.x}%;top:${table.y}%`, "aria-hidden": "true" })),
-    ...seated.map((entry) => buildOfficeSeatFigure(entry, items, now)),
+    ...seated.map((entry) => buildOfficeSeatFigure(entry, drag)),
   );
+  const stage = el("div", { className: "office-stage", style: `aspect-ratio:${OFFICE_ASPECT}`, role: "group", "aria-label": "오피스 평면도" }, world);
+  const size = () => ({ w: stage.clientWidth || 1, h: stage.clientHeight || 1 });
+  const apply = () => {
+    const { w, h } = size();
+    state.officeView = clampView(state.officeView, w, h);
+    const v = state.officeView;
+    world.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.s})`;
+    stage.dataset.zoomed = v.s > 1 ? "1" : "0";
+  };
+  const zoomBy = (factor, px, py) => {
+    const { w, h } = size();
+    state.officeView = zoomAt(state.officeView, factor, px ?? w / 2, py ?? h / 2, w, h);
+    apply();
+  };
+  stage.appendChild(
+    el(
+      "div",
+      { className: "office-zoom", role: "group", "aria-label": "지도 확대·축소" },
+      officeButton("확대", "+", () => zoomBy(1.4)),
+      officeButton("축소", "−", () => zoomBy(1 / 1.4)),
+      officeButton("원래 크기로", "⟲", () => { state.officeView = { ...OFFICE_VIEW_RESET }; apply(); }),
+    ),
+  );
+  stage.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const box = stage.getBoundingClientRect();
+    zoomBy(Math.exp(-event.deltaY * 0.0015), event.clientX - box.left, event.clientY - box.top);
+  }, { passive: false });
+  // 마우스·터치 끌기(한 손가락)와 핀치(두 손가락)
+  const pointers = new Map();
+  let pinch = 0;
+  const gap = () => {
+    const [a, b] = [...pointers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  stage.addEventListener("pointerdown", (event) => {
+    if (event.target.closest?.(".office-zoom")) return;
+pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, sx: event.clientX, sy: event.clientY });
+    drag.moved = false;
+    if (pointers.size === 2) pinch = gap();
+  });
+  stage.addEventListener("pointermove", (event) => {
+    const point = pointers.get(event.pointerId);
+    if (!point) return;
+    const dx = event.clientX - point.x;
+    const dy = event.clientY - point.y;
+    point.x = event.clientX;
+    point.y = event.clientY;
+    if (Math.hypot(point.x - point.sx, point.y - point.sy) > 5 && !drag.moved) {
+      drag.moved = true;
+      try { stage.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    }
+    const { w, h } = size();
+    if (pointers.size === 2) {
+      const next = gap();
+      if (pinch > 0 && next > 0) {
+        const [a, b] = [...pointers.values()];
+        const box = stage.getBoundingClientRect();
+        zoomBy(next / pinch, (a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top);
+      }
+      pinch = next;
+      drag.moved = true;
+    } else if (drag.moved) {
+      state.officeView = panBy(state.officeView, dx, dy, w, h);
+      apply();
+    }
+  });
+  const release = (event) => {
+    pointers.delete(event.pointerId);
+    pinch = 0;
+    window.setTimeout(() => { drag.moved = false; }, 0);
+  };
+  stage.addEventListener("pointerup", release);
+  stage.addEventListener("pointercancel", release);
+  stage.addEventListener("pointerleave", (event) => { if (!stage.hasPointerCapture?.(event.pointerId)) release(event); });
+  apply();
+
   const probe = new Image();
   probe.onload = () => {
     stage.dataset.bg = "image";
-    stage.style.backgroundImage = `url("${OFFICE_BG_URL}")`;
+    world.style.backgroundImage = `url("${OFFICE_BG_URL}")`;
   };
   probe.src = OFFICE_BG_URL;
   const wrap = el("div", { className: "office-stage-wrap" }, stage);
@@ -3761,6 +3857,51 @@ function buildOfficeStage(people, items, now) {
     wrap.appendChild(el("p", { className: "field-hint office-extra", text: `자리가 없어 목록으로만: ${extra.map((e) => e.person.name).join(", ")}` }));
   }
   return wrap;
+}
+
+/** 지도 아래 막대: 참가자 칩(누르면 강조, 강조된 상태에서 한 번 더 누르면 그 대화로) + 수다모드 스위치. */
+function buildOfficeBar(people) {
+  const focus = state.officeFocus;
+  const focused = people.find((p) => p.participant_id === focus) ?? null;
+  const chips = people.map((person) =>
+    el(
+      "button",
+      {
+        type: "button",
+        className: `office-chip${focus === person.participant_id ? " is-on" : ""}`,
+        "aria-pressed": focus === person.participant_id ? "true" : "false",
+        onClick: () => focusOfficePerson(person.participant_id),
+      },
+      buildAvatar(person.name, kindMeta(person).id, "avatar-sm", null),
+      el("span", { text: person.name }),
+    ));
+  const toggle = el(
+    "button",
+    {
+      type: "button",
+      role: "switch",
+      className: "office-chatty",
+      "aria-checked": state.officeChatty ? "true" : "false",
+      onClick: () => { state.officeChatty = !state.officeChatty; renderOfficeBody(); },
+    },
+    el("span", { text: "수다모드" }),
+    el("strong", { text: state.officeChatty ? "ON" : "OFF" }),
+  );
+  return el(
+    "div",
+    { className: "office-bar" },
+    el("div", { className: "office-chips", role: "group", "aria-label": "참가자 필터" }, ...chips),
+    toggle,
+    focused
+      ? el(
+          "div",
+          { className: "office-focus-line" },
+          el("span", { text: `${focused.name} · ${focused.room_name ?? ""}` }),
+          el("button", { type: "button", className: "mini-action-btn", onClick: () => openOfficeChat(focused) }, "대화 열기"),
+          el("button", { type: "button", className: "mini-action-btn", onClick: () => focusOfficePerson(focused.participant_id) }, "강조 끄기"),
+        )
+      : null,
+  );
 }
 
 function renderOfficeBody(box = document.getElementById("office-body")) {
@@ -3797,6 +3938,9 @@ function renderOfficeBody(box = document.getElementById("office-body")) {
         : el("p", { className: "board-empty", text: "아직 참가자가 없습니다." }),
     ),
   );
+  if (people.length) box.appendChild(buildOfficeBar(people));
+  const queue = buildActionQueue(items, { title: (n) => `지금 내 손이 필요한 핵심 ${n}건`, linkLabel: "링크" });
+  if (queue) box.appendChild(queue);
   box.appendChild(
     el(
       "div",

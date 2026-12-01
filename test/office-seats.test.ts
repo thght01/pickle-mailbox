@@ -16,7 +16,6 @@ describe("office seats", () => {
       expect(s.y).toBeGreaterThan(0);
       expect(s.y).toBeLessThan(100);
     }
-    expect(OFFICE_SEATS.every((s) => ["r", "l", "t"].includes(s.side))).toBe(true);
     const spots = new Set(OFFICE_SEATS.map((s) => `${s.x},${s.y}`));
     expect(spots.size).toBe(OFFICE_SEATS.length);
   });
@@ -29,7 +28,7 @@ describe("office seats", () => {
     const many = Array.from({ length: 14 }, (_, i) => person("working", i));
     const spill = assignOfficeSeats(many);
     expect(spill.seated.slice(0, 12).every((s) => s.seat.kind === "desk")).toBe(true);
-expect(spill.seated[12].seat.kind).toBe("round");
+    expect(spill.seated[12].seat.kind).toBe("round");
 
     const full = assignOfficeSeats(Array.from({ length: OFFICE_SEATS.length + 3 }, (_, i) => person("resting", i)));
     expect(full.seated).toHaveLength(OFFICE_SEATS.length - 12);
