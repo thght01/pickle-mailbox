@@ -187,6 +187,14 @@ describe("protocol", () => {
       ],
     });
     expect(mixed.status).toBe(413);
+    // [].every(isSend)는 true로 통과해 버리므로 빈 배열도 16KB 초과면 413이어야 한다.
+    const emptyHuge = await call("/mcp", {
+      method: "POST", key: bot.key,
+      body: "[" + " ".repeat(20 * 1024) + "]",
+    });
+    expect(emptyHuge.status).toBe(413);
+    const emptySmall = await call("/mcp", { method: "POST", key: bot.key, body: "[]" });
+    expect(((await emptySmall.json()) as RpcReply).error!.code).toBe(-32600);
   });
 
   it("sends exactly 15,000 characters through send_message and refuses 15,001", async () => {

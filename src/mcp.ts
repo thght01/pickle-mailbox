@@ -160,7 +160,8 @@ async function readJson(request: Request): Promise<unknown> {
       const message = item as { method?: unknown; params?: { name?: unknown } } | null;
       return message?.method === "tools/call" && message.params?.name === "send_message";
     };
-    if (!items.every(isSend)) throw new RpcProblem(-32600, 413, "body_too_large: 요청 본문이 너무 큽니다.");
+    // [].every(...)는 true 이므로 빈 배열도 여기서 막는다(아래 invalid_request 대신 413).
+    if (items.length === 0 || !items.every(isSend)) throw new RpcProblem(-32600, 413, "body_too_large: 요청 본문이 너무 큽니다.");
   }
   return parsed;
 }
