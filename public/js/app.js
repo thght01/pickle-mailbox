@@ -63,7 +63,7 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=6";
+} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=7";
 import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.1";
 import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, clampView, panBy, zoomAt } from "./office-view.js?v=2.4.1";
 import { OFFICE_ASPECT, OFFICE_BG_URL, OFFICE_KEEP_CLEAR, OFFICE_SEATS, OFFICE_TABLES, assignOfficeSeats } from "./office-seats.js?v=2.4.1";
@@ -3742,7 +3742,7 @@ function buildOfficeSeatFigure(entry, drag) {
     "div",
     {
       className: `office-seat${focus === person.participant_id ? " is-focus" : ""}${focus && focus !== person.participant_id ? " is-dim" : ""}`,
-      dataset: { state: stateId, seat: seat.id, kind: seat.kind, participant: person.participant_id },
+      dataset: { state: stateId, seat: seat.id, kind: seat.kind, bubble: seat.bubble, participant: person.participant_id },
       style: `left:${seat.x}%;top:${seat.y}%`,
       onClick: () => { if (!drag.moved) focusOfficePerson(person.participant_id); },
     },

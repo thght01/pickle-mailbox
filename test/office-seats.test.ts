@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { OFFICE_KEEP_CLEAR, OFFICE_SEATS, OFFICE_SEAT_BOX, assignOfficeSeats } from "../public/js/office-seats.js";
+import {
+  OFFICE_KEEP_CLEAR,
+  OFFICE_SEATS,
+  OFFICE_STAGE,
+  assignOfficeSeats,
+  officeSeatBox,
+} from "../public/js/office-seats.js";
 
 const person = (state: string, n: number) => ({ state, name: `p${n}` });
 const coords = (kind: string) => OFFICE_SEATS.filter((s) => s.kind === kind).map((s) => [s.x, s.y]);
+const bubbles = (kind: string) => OFFICE_SEATS.filter((s) => s.kind === kind).map((s) => s.bubble);
+
+type Box = { l: number; r: number; t: number; b: number };
+const overlaps = (a: Box, b: Box) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
 
 describe("office seats", () => {
   it("matches the confirmed 16:9 background coordinates", () => {
@@ -18,6 +28,12 @@ describe("office seats", () => {
     expect(OFFICE_SEATS).toHaveLength(20);
   });
 
+  it("has an explicit bubble direction on every seat, fanning out at the round tables", () => {
+    for (const s of OFFICE_SEATS) expect(["up", "down", "left", "right"]).toContain(s.bubble);
+    // 원탁 4자리는 상하좌우로 벌어져 말풍선이 서로를 가리지 않는다
+    expect(bubbles("round")).toEqual(["up", "right", "left", "down", "up", "right", "left", "down"]);
+  });
+
   it("has unique ids and positions, all inside the frame", () => {
     expect(new Set(OFFICE_SEATS.map((s) => s.id)).size).toBe(OFFICE_SEATS.length);
     expect(new Set(OFFICE_SEATS.map((s) => `${s.x},${s.y}`)).size).toBe(OFFICE_SEATS.length);
@@ -29,13 +45,37 @@ describe("office seats", () => {
     }
   });
 
-  it("keeps the PICKLE OFFICE sign area free of any avatar or bubble", () => {
+  it("keeps the PICKLE OFFICE sign area free of every bubble box at 1200px", () => {
     const { x1, y1, x2, y2 } = OFFICE_KEEP_CLEAR;
     expect(x1 <= 72 && 72 <= x2 && y1 <= 15 && 15 <= y2).toBe(true); // the sign at (72,15) is inside the zone
+    const sign: Box = {
+      l: (x1 / 100) * OFFICE_STAGE.width,
+      r: (x2 / 100) * OFFICE_STAGE.width,
+      t: (y1 / 100) * OFFICE_STAGE.height,
+      b: (y2 / 100) * OFFICE_STAGE.height,
+    };
     for (const s of OFFICE_SEATS) {
-      const box = { l: s.x - OFFICE_SEAT_BOX.left, r: s.x + OFFICE_SEAT_BOX.right, t: s.y - OFFICE_SEAT_BOX.up, b: s.y + OFFICE_SEAT_BOX.down };
-      const overlaps = box.l < x2 && box.r > x1 && box.t < y2 && box.b > y1;
-      expect(overlaps, `${s.id} covers the sign`).toBe(false);
+      const box = officeSeatBox(s, OFFICE_STAGE.width, OFFICE_STAGE.height);
+      expect(overlaps(box, sign), `${s.id} bubble covers the sign`).toBe(false);
+    }
+  });
+
+  it("never overlaps two bubble boxes at the 1200px stage, even at max bubble width", () => {
+    const boxes = OFFICE_SEATS.map((s) => ({ seat: s, box: officeSeatBox(s, OFFICE_STAGE.width, OFFICE_STAGE.height) }));
+    for (const { seat, box } of boxes) {
+      // 무대 밖으로 나가는 말풍선도 없어야 한다
+      expect(box.l, `${seat.id} left edge`).toBeGreaterThanOrEqual(0);
+      expect(box.r, `${seat.id} right edge`).toBeLessThanOrEqual(OFFICE_STAGE.width);
+      expect(box.t, `${seat.id} top edge`).toBeGreaterThanOrEqual(0);
+      expect(box.b, `${seat.id} bottom edge`).toBeLessThanOrEqual(OFFICE_STAGE.height);
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        expect(
+          overlaps(boxes[i].box, boxes[j].box),
+          `${boxes[i].seat.id} and ${boxes[j].seat.id} bubbles overlap`,
+        ).toBe(false);
+      }
     }
   });
 
