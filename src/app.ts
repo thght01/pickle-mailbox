@@ -927,7 +927,7 @@ export async function uploadFile(
   const name = decodedFilename(request.headers.get("x-mailbox-filename"));
   const { file_max_bytes: maximum } = fileUsageLimits(env);
   const id = await sendMessage(env, who, caption === null ? null : decodedCaption(caption),
-    null, null, false, relay, undefined,
+    null, null, false, relay, undefined, undefined,
     async () => inspectFile(request.headers.get("content-type"), name, await readFileInput(request, maximum), maximum));
   return json({ ok: true, id });
 }
