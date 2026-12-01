@@ -315,12 +315,12 @@ export async function readRoomBoard(env: Env, who: Participant) {
       who.id, who.room_id, who.key_hash, who.key_epoch, who.key_epoch),
     retentionGuard(db, who.space_id, who.retention_days, who.retention_rev),
     db.prepare(
-      "SELECT id,title,status,assignee_name,due_date,note,source_message_id,created_at,updated_at FROM board_items" +
+      "SELECT id,title,status,assignee_name,due_date,note,source_message_id,updated_at FROM board_items" +
         " WHERE space_id=? AND room_id=? ORDER BY updated_at DESC,id DESC LIMIT " + BOARD_ITEM_LIMIT,
     ).bind(who.space_id, who.room_id),
   ]).catch(e => { throw refusal(e) ?? e; });
   const rows = items.results as unknown as Pick<BoardItem,
-    "id" | "title" | "status" | "assignee_name" | "due_date" | "note" | "source_message_id" | "created_at" | "updated_at">[];
+    "id" | "title" | "status" | "assignee_name" | "due_date" | "note" | "source_message_id" | "updated_at">[];
   const counts: Record<BoardStatus | "total", number> = { todo: 0, doing: 0, review: 0, done: 0, total: rows.length };
   for (const item of rows) if (item.status in counts) counts[item.status] += 1;
   return { room: { name: who.room_name }, items: rows, counts };
