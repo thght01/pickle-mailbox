@@ -1953,7 +1953,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
 
     const row = el(
       "article",
-      { className: `msg-row${isMine ? " is-mine" : ""}${grouped ? " is-grouped" : ""}${state.actionMsgId === m.id ? " show-actions" : ""}`, dataset: { messageId: String(m.id) } },
+      { className: `msg-row${isMine ? " is-mine" : ""}${grouped ? " is-grouped" : ""}${state.actionMsgId === m.id ? " show-actions" : ""}`, dataset: { messageId: String(m.id), kind: kMeta.id } },
       grouped
         ? el("span", { className: "avatar-spacer", "aria-hidden": "true" })
         : buildAvatar(displaySender, kMeta.id, isMine ? "workspace-own-avatar" : "", profileWithAvatar(matchedMember)),

@@ -1657,3 +1657,58 @@
   border-color: var(--line);
   color: var(--text);
 }
+
+/* Per-participant bubble colors: each sender's bubble takes the colour of their avatar badge (kind).
+   Tint = badge colour mixed into the surface, so body text keeps the normal --text contrast in light and dark;
+   the left edge uses the AA-checked --kind-*-name colour. Own messages (.is-mine) keep the accent bubble.
+   Written with :not(.is-mine) and an attribute selector so it wins over every chat skin. */
+.chat-pane .msg-row[data-kind]:not(.is-mine) .msg-bubble {
+  background: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 13%, var(--surface));
+  border-color: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 28%, var(--surface));
+  border-left: 4px solid var(--bubble-kind-name, var(--kind-other-name));
+  color: var(--text);
+}
+:root[data-theme="dark"] .chat-pane .msg-row[data-kind]:not(.is-mine) .msg-bubble {
+  background: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 24%, var(--surface));
+  border-color: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 40%, var(--surface));
+  border-left-color: var(--bubble-kind-name, var(--kind-other-name));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .chat-pane .msg-row[data-kind]:not(.is-mine) .msg-bubble {
+    background: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 24%, var(--surface));
+    border-color: color-mix(in srgb, var(--bubble-kind, var(--kind-other)) 40%, var(--surface));
+    border-left-color: var(--bubble-kind-name, var(--kind-other-name));
+  }
+}
+.msg-row[data-kind="human"] { --bubble-kind: var(--kind-human); --bubble-kind-name: var(--kind-human-name); }
+.msg-row[data-kind="claude"] { --bubble-kind: var(--kind-claude); --bubble-kind-name: var(--kind-claude-name); }
+.msg-row[data-kind="chatgpt"] { --bubble-kind: var(--kind-chatgpt); --bubble-kind-name: var(--kind-chatgpt-name); }
+.msg-row[data-kind="gemini"] { --bubble-kind: var(--kind-gemini); --bubble-kind-name: var(--kind-gemini-name); }
+.msg-row[data-kind="pickle"] { --bubble-kind: var(--kind-pickle); --bubble-kind-name: var(--kind-pickle-name); }
+.msg-row[data-kind="hark"] { --bubble-kind: var(--kind-hark); --bubble-kind-name: var(--kind-hark-name); }
+.msg-row[data-kind="vooy"] { --bubble-kind: var(--kind-vooy); --bubble-kind-name: var(--kind-vooy-name); }
+.msg-row[data-kind="cue"] { --bubble-kind: var(--kind-cue); --bubble-kind-name: var(--kind-cue-name); }
+.msg-row[data-kind="keyring"] { --bubble-kind: var(--kind-keyring); --bubble-kind-name: var(--kind-keyring-name); }
+.msg-row[data-kind="muse"] { --bubble-kind: var(--kind-muse); --bubble-kind-name: var(--kind-muse-name); }
+.msg-row[data-kind="instinct"] { --bubble-kind: var(--kind-instinct); --bubble-kind-name: var(--kind-instinct-name); }
+.msg-row[data-kind="other"] { --bubble-kind: var(--kind-other); --bubble-kind-name: var(--kind-other-name); }
+
+/* Own bubbles stand out: solid accent fill with the accent ink colour (AA in light and dark), a thicker
+   right edge, and a soft shadow. Overrides every chat skin's own-bubble fill, so the ink and the
+   chips/dividers inside are set here too. */
+.chat-pane .msg-row.is-mine .msg-bubble {
+background: var(--accent);
+  border-color: var(--accent);
+  border-right: 4px solid var(--accent-hover);
+  color: var(--accent-ink);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--accent) 45%, transparent);
+  --chat-bubble-mine-divider: color-mix(in srgb, var(--accent-ink) 35%, transparent);
+  --chat-chip-mine-bg: color-mix(in srgb, var(--accent-ink) 18%, transparent);
+  --chat-chip-mine-border: color-mix(in srgb, var(--accent-ink) 45%, transparent);
+  --chat-chip-mine-ink: var(--accent-ink);
+}
+.chat-pane .msg-row.is-mine .msg-bubble .msg-reply-ref {
+  color: color-mix(in srgb, var(--accent-ink) 88%, transparent);
+  border-left-color: color-mix(in srgb, var(--accent-ink) 55%, transparent);
+}
+.chat-pane .msg-row.is-mine .msg-bubble a { color: inherit; text-decoration: underline; }
