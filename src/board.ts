@@ -18,6 +18,7 @@ export const BOARD_ACTION_STATES = ["pending", "done", "passed"] as const;
 export type BoardActionState = (typeof BOARD_ACTION_STATES)[number];
 export const BOARD_URL_CHARS = 500;
 export const BOARD_TAG_CHARS = 80;
+export const OFFICE_LIMIT = 60;
 export const BOARD_ITEM_LIMIT = 300;
 export const BOARD_TITLE_CHARS = 160;
 export const BOARD_NOTE_CHARS = 1000;
@@ -168,7 +169,7 @@ export async function readBoard(env: Env, space: BoardSpace) {
   const db = env.DB;
   const now = nowSeconds();
   const cutoff = retentionCutoff(space.retentionDays, now);
-  const [, rooms, seats, reports, items] = await db.batch([
+  const [, rooms, seats, reports, items, office] = await db.batch([
     space.guard,
     db.prepare(
       "SELECT r.id AS room_id,r.name AS room_name," +
@@ -199,6 +200,17 @@ export async function readBoard(env: Env, space: BoardSpace) {
         " LEFT JOIN rooms r ON r.id=b.room_id AND r.owner_id=b.space_id" +
         " WHERE b.space_id=? ORDER BY b.updated_at DESC,b.id DESC LIMIT " + BOARD_ITEM_LIMIT,
     ).bind(space.id),
+    // 오피스 맵: 참가자별 마지막으로 열람한 시각과 마지막으로 올린 글 한 줄(보존 기간 안의 글만).
+    db.prepare(
+      "SELECT p.id AS participant_id,p.room_id,r.name AS room_name,p.name,p.kind,p.ai_type," +
+        " p.last_read_at AS last_seen_at," +
+        " (SELECT substr(m.body,1,160) FROM messages m WHERE m.participant_id=p.id AND m.created_at>?2" +
+        "   ORDER BY m.id DESC LIMIT 1) AS last_text," +
+        " (SELECT m.created_at FROM messages m WHERE m.participant_id=p.id AND m.created_at>?2" +
+        "   ORDER BY m.id DESC LIMIT 1) AS last_text_at" +
+        " FROM participants p JOIN rooms r ON r.id=p.room_id" +
+        " WHERE r.owner_id=?1 AND p.revoked=0 AND p.is_owner=0 ORDER BY p.room_id,p.created_at,p.rowid LIMIT " + OFFICE_LIMIT,
+    ).bind(space.id, cutoff),
   ]);
   const roomRows = rooms.results as unknown as { room_id: string; room_name: string; unanswered: number }[];
   const seatRows = seats.results as unknown as {
@@ -226,6 +238,7 @@ export async function readBoard(env: Env, space: BoardSpace) {
       assistants: seatRows.filter((seat) => seat.room_id === room.room_id),
     })),
     reports: reports.results,
+    office: office.results,
     limits: { items: BOARD_ITEM_LIMIT, title_chars: BOARD_TITLE_CHARS, note_chars: BOARD_NOTE_CHARS, url_chars: BOARD_URL_CHARS, tag_chars: BOARD_TAG_CHARS },
     now,
   });

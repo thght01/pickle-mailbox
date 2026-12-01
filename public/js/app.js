@@ -63,7 +63,7 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=2";
+} from "./sheets.js?v=2.4.1&history=2&maintenance=1&board=3";
 import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.1";
 import { initTheme } from "./theme.js?v=2.4.1";
 import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.1";
@@ -126,6 +126,7 @@ const state = {
   settingsOpen: false,
   // 📊 현황판 탭 — 대화와 오가며 쓰는 업무 보드
   boardOpen: false,
+  boardTab: "board", // "board" | "office"
   board: null, // { items, counts, rooms, reports, limits, now }
   boardLoading: false,
   boardError: "",
@@ -3085,14 +3086,16 @@ function buildViewTabs(active) {
   );
   return el(
     "div",
-    { className: "view-tabs", role: "tablist", "aria-label": "대화와 현황판 전환" },
+    { className: "view-tabs", role: "tablist", "aria-label": "대화, 현황판, 오피스 맵 전환" },
     tab("chat", "💬 대화", active === "chat", () => { if (active !== "chat") closeBoardView(); }),
-    tab("board", "📊 현황판", active === "board", () => { if (active !== "board") openBoardView(); }),
+    tab("board", "📊 현황판", active === "board", () => { if (active !== "board") openBoardView("board"); }),
+    tab("office", "🏢 오피스 맵", active === "office", () => { if (active !== "office") openBoardView("office"); }),
   );
 }
 
-function openBoardView() {
+function openBoardView(tab = "board") {
   if (!getSpaceKey()) return;
+  state.boardTab = tab === "office" ? "office" : "board";
   stopTimers();
   state.settingsOpen = false;
   state.boardOpen = true;
@@ -3537,6 +3540,10 @@ function buildBoardReportRow(report) {
 }
 
 function renderBoardBody(box = document.getElementById("board-body")) {
+  if (!box && state.boardTab === "office") {
+    renderOfficeBody();
+    return;
+  }
   if (!box) return;
   clearNode(box);
   const data = state.board;
@@ -3654,6 +3661,143 @@ function renderBoardBody(box = document.getElementById("board-body")) {
         ? el("div", { className: "board-reports" }, ...reports.map(buildBoardReportRow))
         : el("p", { className: "board-empty", text: "최근에 올라온 비서 보고가 없습니다." }),
     ),
+  );
+}
+
+/* =========================================================================
+   🏢 오피스 맵 — 참가자를 책상 위 아바타로 보여 주고, 말풍선에 지금 상태와 마지막 한 줄을 적는다.
+   상태는 서버가 준 값만으로 계산한다: 이 비서에게 맡긴 ‘승인 대기’ 업무가 있으면 검수 대기,
+   OFFICE_ACTIVE_SEC 안에 방을 읽었거나 글을 올렸으면 열일 중, 아니면 쉬는 중.
+   배경은 public/img/office-bg.png 를 두면 바뀌고, 없으면 CSS 바닥이 그대로 보인다.
+   ========================================================================= */
+const OFFICE_ACTIVE_SEC = 15 * 60;
+const OFFICE_STATES = {
+  working: { label: "열일 중", rank: 1 },
+  review: { label: "검수 대기", rank: 0 },
+  resting: { label: "쉬는 중", rank: 2 },
+};
+
+function officeAgo(seconds, now) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const diff = Math.max(0, now - seconds);
+  if (diff < 60) return "방금";
+  if (diff < 3600) return `${Math.floor(diff / 60)}분 전`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`;
+  return `${Math.floor(diff / 86400)}일 전`;
+}
+
+function officeStateOf(person, items, now) {
+  if (items.some((item) => item.assignee_id === person.participant_id && item.status === "review" && !item.action_state)) return "review";
+  const seen = Math.max(Number(person.last_seen_at) || 0, Number(person.last_text_at) || 0);
+  return seen > 0 && now - seen <= OFFICE_ACTIVE_SEC ? "working" : "resting";
+}
+
+function buildOfficeDesk(person, items, now) {
+  const stateId = officeStateOf(person, items, now);
+  const meta = kindMeta(person);
+  const seen = Math.max(Number(person.last_seen_at) || 0, Number(person.last_text_at) || 0);
+  const line = person.last_text ? boardExcerpt(person.last_text, 60) : "아직 올린 글이 없어요";
+  return el(
+    "article",
+    { className: "office-desk", dataset: { state: stateId } },
+    el(
+      "div",
+      { className: "office-bubble", role: "status" },
+      el("strong", { className: "office-bubble-state", text: OFFICE_STATES[stateId].label }),
+      el("span", { className: "office-bubble-line", text: line }),
+    ),
+    buildAvatar(person.name, meta.id, "avatar-lg", null),
+    el("span", { className: "office-name", text: person.name }),
+    el("span", { className: "field-hint office-sub", text: [person.room_name, officeAgo(seen, now)].filter(Boolean).join(" · ") }),
+  );
+}
+
+function renderOfficeBody(box = document.getElementById("office-body")) {
+  if (!box) return;
+  clearNode(box);
+  const data = state.board;
+  if (state.boardError) {
+    box.appendChild(
+      el(
+        "div",
+        { className: "banner banner-danger", role: "status" },
+        el("span", { text: state.boardError }),
+        el("button", { type: "button", className: "btn", onClick: () => void loadBoard() }, icon("refresh", "icon-sm"), "다시 불러오기"),
+      ),
+    );
+  }
+  if (!data) {
+    box.appendChild(el("p", { className: "board-loading", text: state.boardLoading ? "오피스를 불러오는 중…" : "오피스 맵을 열면 참가자가 책상에 앉아 있어요." }));
+    return;
+  }
+  const now = Number(data.now) || nowSeconds();
+  const items = data.items ?? [];
+  const people = [...(data.office ?? [])].sort((a, b) =>
+    OFFICE_STATES[officeStateOf(a, items, now)].rank - OFFICE_STATES[officeStateOf(b, items, now)].rank);
+  box.appendChild(
+    el(
+      "div",
+      { className: "office-floor" },
+      people.length
+        ? el("div", { className: "office-grid" }, ...people.map((p) => buildOfficeDesk(p, items, now)))
+        : el("p", { className: "board-empty", text: "아직 참가자가 없습니다." }),
+    ),
+  );
+  box.appendChild(
+    el(
+      "div",
+      { className: "office-footer" },
+      el(
+        "button",
+        { type: "button", className: "btn btn-primary btn-block office-chat-toggle", onClick: () => closeBoardView() },
+        "💬 채팅 모드로 돌아가기",
+      ),
+    ),
+  );
+}
+
+function buildOfficePane() {
+  const body = el("div", { id: "office-body", className: "board-body office-body" });
+  renderOfficeBody(body);
+  return el(
+    "main",
+    { id: "main-focus", tabindex: "-1", className: "chat-pane board-pane office-pane" },
+    buildViewTabs("office"),
+    el(
+      "header",
+      { className: "pane-topbar" },
+      el(
+        "div",
+        { className: "chat-header-left" },
+        el(
+          "button",
+          {
+            type: "button",
+            className: "icon-btn mobile-only",
+            "aria-label": "방 목록으로",
+            onClick: () => {
+              state.mobilePane = "rooms";
+              state.boardOpen = false;
+              renderApp();
+            },
+          },
+          icon("arrowLeft"),
+        ),
+        el("h1", { className: "pane-title", text: "오피스 맵" }),
+        el("span", { className: "title-sub", text: "누가 지금 일하고 있나" }),
+      ),
+      el(
+        "div",
+        { className: "chat-header-right" },
+        el(
+          "button",
+          { type: "button", className: "btn btn-nowrap", disabled: state.boardLoading, onClick: () => void loadBoard() },
+          icon("refresh", "icon-sm"),
+          el("span", { className: "btn-label", text: "새로고침" }),
+        ),
+      ),
+    ),
+    body,
   );
 }
 
@@ -3866,7 +4010,7 @@ function renderOwnerApp() {
 
   // 2-0) 현황판 탭 (업무·비서·자동화 요약)
   if (state.boardOpen) {
-    shell.appendChild(buildBoardPane());
+    shell.appendChild(state.boardTab === "office" ? buildOfficePane() : buildBoardPane());
     appRoot.appendChild(shell);
     return;
   }
