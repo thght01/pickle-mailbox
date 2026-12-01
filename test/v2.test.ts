@@ -801,6 +801,8 @@ describe("rooms, participants and messages", () => {
     await denied(call(path + "/messages", "POST", s.key, { text: "한".repeat(15001) }), 400, "invalid");
     // exactly 15,000 characters, 45KB of UTF-8, goes through
     await ok(call(path + "/messages", "POST", s.key, { text: "한".repeat(15000) }));
+    // the large body cap is only for sends that carry a credential header
+    await denied(call(path + "/messages", "POST", undefined, { text: "가".repeat(10000) }), 400, "invalid");
     await db
       .prepare("UPDATE rate_hits SET count=499 WHERE bucket='space_posts' AND subject=? AND window_start=?")
       .bind(s.space_id, dayStart())

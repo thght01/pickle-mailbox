@@ -992,7 +992,11 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
       const { image_max_bytes: maximum, image_max_edge: maximumEdge } = imageUsageLimits(env);
       const canUpload = whoFromHeader && imageUploadsOn(env.IMAGE_UPLOADS) &&
         (whoFromHeader.kind !== "assistant" || whoFromHeader.delivery === "header");
-      const data = await readBody(request, canUpload ? Math.max(imageJsonLimit(maximum), MESSAGE_BODY) : MESSAGE_BODY, MESSAGE_BODY);
+      // Only a send with a credential header (already authenticated above) may be large. A key in the body is read
+      // before anyone is authenticated, so that legacy shape keeps the small cap. GET /send puts the text in the URL
+      // and stays short-only: MAX_URL (16KB, Cloudflare's own limit) bounds it, about 1,800 Korean characters.
+      const data = !header ? await readBody(request)
+        : await readBody(request, canUpload ? Math.max(imageJsonLimit(maximum), MESSAGE_BODY) : MESSAGE_BODY, MESSAGE_BODY);
       const who = whoFromHeader ?? await authenticate(env, request, roomId, keyFrom(request, url, data.k), "send");
       if (header && data.k != null) throw new Refused("key_conflict");
       const image = Object.hasOwn(data, "image_base64") || Object.hasOwn(data, "image_type");

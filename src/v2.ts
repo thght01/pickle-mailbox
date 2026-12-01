@@ -686,7 +686,12 @@ export async function api(request: Request, env: Env, url: URL) {
   const imageUpload = root === "rooms" && !!room && part === "image" && !tail.length && method === "POST";
   const imageDownload = root === "rooms" && !!room && part === "image" && tail.length === 1 && method === "GET";
   const messagePost = root === "rooms" && !!room && part === "messages" && !tail.length && method === "POST";
-  const body = imageUpload || ["GET", "HEAD"].includes(method) ? {} : await readBody(request, messagePost ? MESSAGE_BODY : undefined, messagePost ? MESSAGE_BODY : undefined);
+  const body = imageUpload || ["GET", "HEAD"].includes(method) ? {} : await readBody(
+      request,
+      // Only a send that already carries a credential header may be large; every other request keeps the 16KB cap.
+      messagePost && (memberKey || bearer) ? MESSAGE_BODY : undefined,
+      messagePost && (memberKey || bearer) ? MESSAGE_BODY : undefined,
+    );
   if ("k" in body || "key" in body) throw new Refused("invalid");
   if (["spaces", "spaces/recover"].includes(action) && method === "POST") {
     if (memberKey || bearer) throw new Refused("invalid");

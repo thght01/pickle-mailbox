@@ -501,6 +501,13 @@ describe("limits", () => {
       body: "{" + " ".repeat(200000) + "}",
     });
     expect(big.status).toBe(413);
+    // A key in the body is read before authentication, so that shape keeps the small 16KB cap.
+    const bodyKey = await req(`/r/${roomId}/send`, {
+      method: "POST",
+      headers: JSON_TYPE,
+      body: JSON.stringify({ k: p.key, text: "가".repeat(10000) }),
+    });
+    expect(bodyKey.status).toBe(413);
     expect((await post(roomId, p.key, { text: "a\u0007b" })).status).toBe(400);
     expect((await post(roomId, p.key, { text: "a‮b" })).status).toBe(400);
     await env.DB.exec("DELETE FROM rate_hits"); // stay under the 6/min send limit for the next checks
