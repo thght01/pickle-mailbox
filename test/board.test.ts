@@ -309,4 +309,22 @@ describe("board", () => {
       404, "not_found",
     );
   });
+
+  it("puts a plain task into the queue when only a link or tags are PATCHed, and keeps a finished state", async () => {
+    const owner = await ok(signup());
+    const plain = await ok(call(board(owner.key), "POST", owner.key, { title: "나중에 링크 붙일 일" }));
+    const url = `${board(owner.key)}/${plain.item.id}`;
+    const linked = await ok(call(url, "PATCH", owner.key, { action_url: "https://example.com/later" }));
+    expect(linked.item).toMatchObject({ action_url: "https://example.com/later", action_state: "pending" });
+    await ok(call(url, "PATCH", owner.key, { action_state: "done" }));
+    const retagged = await ok(call(url, "PATCH", owner.key, { action_tags: "2분" }));
+    expect(retagged.item).toMatchObject({ action_tags: "2분", action_state: "done" });
+    // explicit state in the same request wins, clearing both fields alone does not invent a state
+    const second = await ok(call(board(owner.key), "POST", owner.key, { title: "둘째" }));
+    const explicit = await ok(call(`${board(owner.key)}/${second.item.id}`, "PATCH", owner.key, { action_tags: "1분", action_state: "passed" }));
+    expect(explicit.item.action_state).toBe("passed");
+    const third = await ok(call(board(owner.key), "POST", owner.key, { title: "셋째" }));
+    const empty = await ok(call(`${board(owner.key)}/${third.item.id}`, "PATCH", owner.key, { action_url: null, title: "셋째 고침" }));
+    expect(empty.item.action_state).toBeNull();
+  });
 });

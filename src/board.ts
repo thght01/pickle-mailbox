@@ -297,9 +297,14 @@ export async function updateBoardItem(env: Env, space: BoardSpace, itemId: numbe
   if (body.status !== undefined) push("status", statusOf(body.status));
   if (body.note !== undefined) push("note", noteText(body.note));
   if (body.due_date !== undefined) push("due_date", dateOf(body.due_date));
-  if (body.action_url !== undefined) push("action_url", urlOf(body.action_url));
-  if (body.action_tags !== undefined) push("action_tags", tagsOf(body.action_tags));
+  const url = body.action_url !== undefined ? urlOf(body.action_url) : undefined;
+  const tags = body.action_tags !== undefined ? tagsOf(body.action_tags) : undefined;
+  if (url !== undefined) push("action_url", url);
+  if (tags !== undefined) push("action_tags", tags);
   if (body.action_state !== undefined) push("action_state", actionStateOf(body.action_state));
+  // Adding a link or tags to a plain task puts it in the queue, like create does. An existing state (done/passed)
+  // is kept, and an explicit action_state in the same request wins.
+  else if ((url ?? null) !== null || (tags ?? null) !== null) changes.push("action_state=COALESCE(action_state,'pending')");
   if (body.room_id !== undefined) {
     const room = await roomIn(env, space, body.room_id);
     push("room_id", room?.id ?? null);
