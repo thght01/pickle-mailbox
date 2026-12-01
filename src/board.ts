@@ -89,7 +89,7 @@ function noteText(value: unknown): string | null {
 
 /** 열 링크는 http(s)만, 공백·제어문자 없이 한 줄. 비밀 주소(열쇠가 든 링크)는 넣지 않는다. */
 function urlOf(value: unknown): string | null {
-  if (value === null || value === undefined|| value === "") return null;
+  if (value === null || value === undefined || value === "") return null;
   if (typeof value !== "string" || [...value].length > BOARD_URL_CHARS || /[\s\u0000-\u001f\u007f-\u009f]/u.test(value))
     throw new Refused("invalid");
   let url: URL;

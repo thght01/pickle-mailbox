@@ -3466,7 +3466,7 @@ function buildBoardItemCard(item) {
   );
 }
 
-/* ---- 지금 내 손이 필요한 일: 링크·태그가 붙은 업무를 맨 위에모으고, 처리하면 아래로 접는다 ---- */
+/* ---- 지금 내 손이 필요한 일: 링크·태그가 붙은 업무를 맨 위에 모으고, 처리하면 아래로 접는다 ---- */
 const ACTION_LABELS = { done: "완료", passed: "패스" };
 
 function actionTagList(item) {
