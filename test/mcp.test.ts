@@ -168,10 +168,47 @@ describe("protocol", () => {
 
     const huge = await call("/mcp", {
       method: "POST", key: bot.key,
-      headers: { "content-type": "application/json", "content-length": String(64 * 1024) },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping", params: { padding: "x".repeat(40 * 1024) } }),
+      headers: { "content-type": "application/json", "content-length": String(200 * 1024) },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping", params: { padding: "x".repeat(180 * 1024) } }),
     });
     expect(huge.status).toBe(413);
+
+    // Between the old 16KB cap and 160KB only send_message may pass; any other call is refused.
+    const padded = await call("/mcp", {
+      method: "POST", key: bot.key,
+      body: { jsonrpc: "2.0", id: 10, method: "ping", params: { padding: "x".repeat(40 * 1024) } },
+    });
+    expect(padded.status).toBe(413);
+    const mixed = await call("/mcp", {
+      method: "POST", key: bot.key,
+      body: [
+        { jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "send_message", arguments: { text: "x".repeat(20 * 1024) } } },
+        { jsonrpc: "2.0", id: 12, method: "ping" },
+      ],
+    });
+    expect(mixed.status).toBe(413);
+    // [].every(isSend)는 true로 통과해 버리므로 빈 배열도 16KB 초과면 413이어야 한다.
+    const emptyHuge = await call("/mcp", {
+      method: "POST", key: bot.key,
+      body: "[" + " ".repeat(20 * 1024) + "]",
+    });
+    expect(emptyHuge.status).toBe(413);
+    const emptySmall = await call("/mcp", { method: "POST", key: bot.key, body: "[]" });
+    expect(((await emptySmall.json()) as RpcReply).error!.code).toBe(-32600);
+  });
+
+  it("sends exactly 15,000 characters through send_message and refuses 15,001", async () => {
+    const roomId = await room();
+    const bot = await member(roomId, "긴글");
+    const send = (text: string, id: number) => reply(rpc(bot.key, {
+      jsonrpc: "2.0", id, method: "tools/call", params: { name: "send_message", arguments: { text } },
+    }));
+    const over = await send("가".repeat(15001), 1);
+    expect(over.result!.isError).toBe(true);
+    expect(JSON.parse(over.result!.content[0].text).error).toBe("text_too_long");
+    const exact = await send("한".repeat(15000), 2);
+    expect(exact.result!.isError).toBeUndefined();
+    expect(JSON.parse(exact.result!.content[0].text).ok).toBe(true);
   });
 });
 

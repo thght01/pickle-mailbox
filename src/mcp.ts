@@ -14,7 +14,9 @@ import { DailyCapacity, refreshCapacityOnRefusal } from "./budget";
 import { Refused } from "./policy";
 import { refusal } from "./transaction";
 
-const MAX_BODY = 32 * 1024;
+const MAX_BODY = 160 * 1024; // 64KB of message text plus JSON-RPC and escaping overhead
+/** Everything that is not a send keeps the old small cap: only send_message calls may exceed it. */
+const OTHER_BODY = 16 * 1024;
 export const MCP_SERVER_INFO = { name: "pickle-mailbox-mcp", version: "1.0.0" };
 /** Echoed only when the client asks for a version we implement; otherwise our latest. */
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -146,11 +148,22 @@ async function readJson(request: Request): Promise<unknown> {
   }
   const text = await request.text();
   if (text.length > MAX_BODY) throw new RpcProblem(-32600, 413, "body_too_large: 요청 본문이 너무 큽니다.");
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     throw new RpcProblem(-32700, 400, "parse_error: JSON 본문을 읽을 수 없습니다.");
   }
+  if (text.length > OTHER_BODY) {
+    const items: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+    const isSend = (item: unknown) => {
+      const message = item as { method?: unknown; params?: { name?: unknown } } | null;
+      return message?.method === "tools/call" && message.params?.name === "send_message";
+    };
+    // [].every(...)는 true 이므로 빈 배열도 여기서 막는다(아래 invalid_request 대신 413).
+    if (items.length === 0 || !items.every(isSend)) throw new RpcProblem(-32600, 413, "body_too_large: 요청 본문이 너무 큽니다.");
+  }
+  return parsed;
 }
 
 function sinceArgument(value: unknown): number | null {

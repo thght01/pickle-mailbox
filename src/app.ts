@@ -51,6 +51,8 @@ export const TICKET_SECONDS = 30 * 60;
 const TICKETS_PER_PARTICIPANT = 5;
 const DUPLICATE_WINDOW = 10 * 60;
 const MAX_BODY = 16 * 1024;
+/** Message-send JSON: 64KB of text plus JSON escaping (quotes, backslashes, newlines can double it) and fields. */
+export const MESSAGE_BODY = 160 * 1024;
 const MAX_URL = 16 * 1024; // Cloudflare refuses longer URLs before the Worker anyway
 
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -107,7 +109,7 @@ export const HINT: Record<string, string> = {
   preview_refused: "링크 미리보기 요청은 받지 않습니다.",
   rate_limited: "요청이 너무 잦습니다. 잠시 뒤에 다시 하세요.",
   text_missing: "보낼 본문(text)이 없습니다.",
-  text_too_long: "본문은 2000자까지입니다.",
+  text_too_long: "본문은 15,000자까지입니다.",
   text_invalid: "본문에 쓸 수 없는 문자가 있습니다.",
   text_sensitive: "비밀번호·인증번호·키처럼 보이는 내용은 보낼 수 없습니다.",
   ticket_missing: "GET으로 쓸 때는 방을 먼저 읽고 c(확인값)를 붙여야 합니다.",
@@ -190,7 +192,9 @@ const WHEN = new Intl.DateTimeFormat("sv-SE", {
 const when = (epoch: number) => WHEN.format(new Date(epoch * 1000));
 const kindLabel = (kind: string) => (kind === "human" ? "사람" : "비서");
 
-export async function readBody(request: Request, maximum = MAX_BODY): Promise<Record<string, unknown>> {
+export async function readBody(
+  request: Request, maximum = MAX_BODY, plain = Math.min(maximum, MAX_BODY),
+): Promise<Record<string, unknown>> {
   const declared = request.headers.get("content-length");
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maximum)) {
     throw new Refused("body_too_large");
@@ -224,7 +228,7 @@ export async function readBody(request: Request, maximum = MAX_BODY): Promise<Re
   }
   const kind = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (kind === "application/x-www-form-urlencoded") {
-    if (size > MAX_BODY) throw new Refused("body_too_large");
+    if (size > plain) throw new Refused("body_too_large");
     return Object.fromEntries(new URLSearchParams(text));
   }
   let data: unknown;
@@ -234,7 +238,7 @@ export async function readBody(request: Request, maximum = MAX_BODY): Promise<Re
     throw new Refused("bad_request");
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) throw new Refused("bad_request");
-  if (size > MAX_BODY && !Object.hasOwn(data, "image_base64")) throw new Refused("body_too_large");
+  if (size > plain && !Object.hasOwn(data, "image_base64")) throw new Refused("body_too_large");
   return data as Record<string, unknown>;
 }
 
@@ -988,7 +992,11 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
       const { image_max_bytes: maximum, image_max_edge: maximumEdge } = imageUsageLimits(env);
       const canUpload = whoFromHeader && imageUploadsOn(env.IMAGE_UPLOADS) &&
         (whoFromHeader.kind !== "assistant" || whoFromHeader.delivery === "header");
-      const data = await readBody(request, canUpload ? imageJsonLimit(maximum) : MAX_BODY);
+      // Only a send with a credential header (already authenticated above) may be large. A key in the body is read
+      // before anyone is authenticated, so that legacy shape keeps the small cap. GET /send puts the text in the URL
+      // and stays short-only: MAX_URL (16KB, Cloudflare's own limit) bounds it, about 1,800 Korean characters.
+      const data = !header ? await readBody(request)
+        : await readBody(request, canUpload ? Math.max(imageJsonLimit(maximum), MESSAGE_BODY) : MESSAGE_BODY, MESSAGE_BODY);
       const who = whoFromHeader ?? await authenticate(env, request, roomId, keyFrom(request, url, data.k), "send");
       if (header && data.k != null) throw new Refused("key_conflict");
       const image = Object.hasOwn(data, "image_base64") || Object.hasOwn(data, "image_type");
