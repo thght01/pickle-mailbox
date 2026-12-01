@@ -29,6 +29,7 @@ export async function maintain(db: D1Database, now: number): Promise<number> {
       " CASE WHEN " + expired + " THEN 12+CASE WHEN " + discarded + " THEN 8 ELSE 0 END" +
       " +8*(SELECT count(*) FROM question_targets WHERE question_id=m.id)" +
       " +12*EXISTS(SELECT 1 FROM message_images WHERE message_id=m.id)" +
+      " +12*EXISTS(SELECT 1 FROM message_files WHERE message_id=m.id)" +
       " +12*(SELECT count(*) FROM question_targets WHERE reply_id=m.id) ELSE 0 END AS cost" +
       " FROM scan CROSS JOIN messages m ON m.id=scan.id CROSS JOIN rooms r ON r.id=m.room_id" +
       " LEFT JOIN spaces s ON s.id=r.owner_id ORDER BY m.id",

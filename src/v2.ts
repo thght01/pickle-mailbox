@@ -21,6 +21,7 @@ import {
   sourceOf,
   TRUST_NOTICE,
   uploadImage,
+  uploadFile,
   type Env,
   type Participant,
 } from "./app";
@@ -40,6 +41,7 @@ import {
 } from "./board";
 import { requireSql, refusal } from "./transaction";
 import { spaceLimit, spaceRateError, spaceReadHeadroom, takeParticipantRead, takeSpaceLimit, type SpaceReadUsage } from "./traffic";
+import { fileUploadsOn, fileUsageLimits, loadFile } from "./files";
 import { imageUsageArgs, imageUsageLimits, imageUsageSql, imageUploadsOn, loadImage } from "./images";
 
 export async function serveAsset(request: Request, env: Env, url: URL) {
@@ -83,6 +85,10 @@ export function apiError(e: unknown) {
     image_too_large: 413,
     image_dimensions: 413,
     image_disabled: 503,
+    file_invalid: 400,
+    file_unsupported: 415,
+    file_too_large: 413,
+    file_disabled: 503,
     duplicate: 409,
     policy_changed: 409,
     name_taken: 409,
@@ -275,6 +281,8 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
       me: { id: who.id, name: who.name, kind: who.kind },
       notice: TRUST_NOTICE.join(" "),
       image_uploads: imageUploadsOn(env.IMAGE_UPLOADS),
+      file_uploads: fileUploadsOn(env.FILE_UPLOADS),
+      file_max_bytes: fileUsageLimits(env).file_max_bytes,
       image_max_bytes: imageUsageLimits(env).image_max_bytes,
       image_max_edge: imageUsageLimits(env).image_max_edge,
       more,
@@ -684,7 +692,9 @@ export async function api(request: Request, env: Env, url: URL) {
   const [root, room, part, ...tail] = action.split("/");
   const imageUpload = root === "rooms" && !!room && part === "image" && !tail.length && method === "POST";
   const imageDownload = root === "rooms" && !!room && part === "image" && tail.length === 1 && method === "GET";
-  const body = imageUpload || ["GET", "HEAD"].includes(method) ? {} : await readBody(request);
+  const fileUpload = root === "rooms" && !!room && part === "files" && !tail.length && method === "POST";
+  const fileDownload = root === "rooms" && !!room && part === "files" && tail.length === 1 && method === "GET";
+  const body = imageUpload || fileUpload || ["GET", "HEAD"].includes(method) ? {} : await readBody(request);
   if ("k" in body || "key" in body) throw new Refused("invalid");
   if (["spaces", "spaces/recover"].includes(action) && method === "POST") {
     if (memberKey || bearer) throw new Refused("invalid");
@@ -703,11 +713,26 @@ export async function api(request: Request, env: Env, url: URL) {
   const boardRoute = root === "board" && !room && method === "GET";
   // \u2696\ufe0f \ub2f5\ubcc0 \ube44\uad50\ub294 \ubc29\uc758 \uc9c8\ubb38 \ud558\ub098\uc640 \uadf8\uc5d0 \ub2ec\ub9b0 \ub2f5\uc744 \ud568\uaed8 \uc77d\ub294\ub2e4(\uc8fc\uc778\u00b7\ucc38\uac00\uc790 \ubaa8\ub450).
   const answerRoute = root === "rooms" && Boolean(room) && part === "answers" && tail.length === 1 && method === "GET";
-  const readCost = exportRoute ? EXPORT_READ_COST : boardRoute ? 6 : rosterRoute || imageDownload || answerRoute ? 3 : 2;
-  const space = bearer ? await spaceCredential(request, env, revoke, messageRoute || imageUpload || bulkWrite || roomList, readCost) : undefined;
+  const readCost = exportRoute ? EXPORT_READ_COST : boardRoute ? 6 : rosterRoute || imageDownload || fileDownload || answerRoute ? 3 : 2;
+  const space = bearer ? await spaceCredential(request, env, revoke, messageRoute || imageUpload || fileUpload || bulkWrite || roomList, readCost) : undefined;
   if (imageUpload) {
     const relay = request.headers.get("x-mailbox-relayed-for");
     return uploadImage(request, env, url, await messageActor(request, env, room, space), relay);
+  }
+  if (fileUpload) {
+    const relay = request.headers.get("x-mailbox-relayed-for");
+    return uploadFile(request, env, await messageActor(request, env, room, space), relay);
+  }
+  if (fileDownload) {
+    const who = await messageActor(request, env, room, space);
+    const db = env.DB;
+    if (!space) await takeParticipantRead(db, who.id, nowSeconds(), who.space_id,
+      spaceDailyWriteLimit(env.SPACE_DAILY_WRITE_LIMIT), readCost);
+    const guards = [
+      space?.guard ?? guestRoomGuard(db, who),
+      retentionGuard(db, who.space_id!, who.retention_days, who.retention_rev),
+    ];
+    return loadFile(db, guards, room, imageMessageId(tail[0]), retentionCutoff(who.retention_days, nowSeconds()));
   }
   if (imageDownload) {
     const who = await messageActor(request, env, room, space);
@@ -762,6 +787,14 @@ export async function api(request: Request, env: Env, url: URL) {
     const id = imageMessageId(tail[0]);
     const results = await db.batch([...guards, db.prepare(
       "DELETE FROM message_images WHERE message_id=? AND room_id=? RETURNING message_id",
+    ).bind(id, room)]);
+    if (!results.at(-1)?.results.length) throw new Refused("not_found");
+    return json({ deleted: true });
+  }
+  if (part === "files" && method === "DELETE" && tail.length === 1) {
+    const id = imageMessageId(tail[0]);
+    const results = await db.batch([...guards, db.prepare(
+      "DELETE FROM message_files WHERE message_id=? AND room_id=? RETURNING message_id",
     ).bind(id, room)]);
     if (!results.at(-1)?.results.length) throw new Refused("not_found");
     return json({ deleted: true });

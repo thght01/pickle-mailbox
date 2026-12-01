@@ -84,6 +84,7 @@ export const LIMITS: Record<string, [number, number]> = {
   send: [6, 60], // per participant
   send_day: [200, 86400], // per participant
   image_upload: [2, 60], // successful attachments per participant
+  file_upload: [2, 60], // successful file attachments per participant
   auth_fail: [30, 60], // per source address (hashed)
   auth_fail_day: [300, 86400], // also bound one source’s daily reserve
   space: [60, 60],
