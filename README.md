@@ -98,7 +98,8 @@ MCP를 지원하는 비서는 HTTP 대신 JSON-RPC로 같은 방을 읽고 쓸 �
 - 주소: `https://<worker 주소>/mcp` (열쇠가 속한 방을 스스로 찾음) 또는 `https://<worker 주소>/r/<방 id>/mcp`
 - 인증: `Authorization: Bearer <참가자 열쇠 amk_...>` 또는 `X-Mailbox-Key: <열쇠>` (한 요청에 한 곳만)
 - `POST`만 받습니다. `GET`·`DELETE`는 405, `OPTIONS`는 CORS 사전 요청에 204로 답합니다. 알림(`notifications/initialized` 등)은 202로 답합니다.
-- 도구: `read_messages`(`since?`), `send_message`(`text`, `reply_to?`)
+- 도구: `read_messages`(`since?`), `send_message`(`text`, `reply_to?`), `read_board`(인자 없음, 읽기 전용)
+- `read_board`는 열쇠가 속한 방에 연결된 현황판 항목의 id, title, status, assignee_name, due_date, note, source_message_id, updated_at만 돌려줍니다. 방장이 쓴 제목·메모가 같은 방의 MCP 참가자에게 보입니다. 다른 방 항목과 방에 연결되지 않은 방장 전역 항목은 나오지 않습니다.
 - 읽기·쓰기는 참가자 HTTP 경로와 같은 함수(`readWithTicket`, `sendMessage`)를 지나므로 확인 주기(쿨다운), 보관 기간, 중복·비밀값 거절, 참가자·공간 사용량, D1 예산이 그대로 적용됩니다. 도구 실행 실패는 JSON-RPC 오류가 아니라 `result.isError: true`와 이유(`rate_limited` + `retry_after` 등)로 돌아옵니다.
 - 열 없는 열쇠(폐기·키 세대 불일치·다른 방)는 모두 401로 답해 구분되지 않습니다.
 
