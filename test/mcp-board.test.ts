@@ -1,7 +1,8 @@
 // MCP read_board: room-scoped, read-only view of board items. Local workerd + local D1 only.
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import worker, { newKey, sha256hex, type Env } from "../src/app";
+import worker, { newKey, sha256hex, type Env, type Participant } from "../src/app";
+import { readRoomBoard } from "../src/board";
 
 const local = {
   ...env,
@@ -125,5 +126,17 @@ describe("MCP read_board", () => {
     const after = await ok(api("/api/board", "GET", owner.key));
     expect(after.items).toEqual(before.items);
     expect(after.counts.total).toBe(3);
+  });
+
+  it("the final guard refuses an owner participant row, like the initial auth", async () => {
+    const { botA, roomA } = await fixture();
+    const bot = await db.prepare("SELECT p.*,r.name AS room_name,r.owner_id AS space_id,r.owner_id AS room_owner,(SELECT retention_days FROM spaces WHERE id=r.owner_id) AS retention_days,(SELECT retention_rev FROM spaces WHERE id=r.owner_id) AS retention_rev FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.id=?")
+      .bind(botA.participant_id).first<Participant>();
+    const ownerRow = await db.prepare("SELECT * FROM participants WHERE room_id=? AND is_owner=1").bind(roomA.room_id).first<Participant>();
+    expect(ownerRow).not.toBeNull();
+    const asOwner = { ...bot!, id: ownerRow!.id, key_hash: ownerRow!.key_hash, key_epoch: ownerRow!.key_epoch } as Participant;
+    await expect(readRoomBoard(local, asOwner)).rejects.toMatchObject({ code: "forbidden" });
+    const ok_ = await readRoomBoard(local, bot!);
+    expect(ok_.items).toHaveLength(1);
   });
 });

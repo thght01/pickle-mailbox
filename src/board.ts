@@ -306,11 +306,15 @@ export async function readRoomBoard(env: Env, who: Participant) {
   if (!who.space_id) return { room: { name: who.room_name }, items: [], counts: { todo: 0, doing: 0, review: 0, done: 0, total: 0 } };
   const db = env.DB;
   const now = nowSeconds();
+  // The read is charged before the board is read, on purpose. Charging first is what meters the DB work: a caller
+  // that is over its limit is refused here and never reaches the board query. The final guard below can only fail if
+  // the key was revoked, its epoch changed, the space closed or retention moved in the few milliseconds after
+  // authentication, so a charge that ends in no data is bounded to one read per call by that same participant.
   await takeParticipantRead(db, who.id, now, who.space_id, spaceDailyWriteLimit(env.SPACE_DAILY_WRITE_LIMIT), 3);
   const [, , items] = await db.batch([
     requireSql(db, "forbidden",
       "EXISTS(SELECT 1 FROM participants p JOIN rooms r ON r.id=p.room_id JOIN spaces s ON s.id=r.owner_id" +
-        " WHERE p.id=? AND p.room_id=? AND p.key_hash=? AND p.key_epoch=? AND p.revoked=0 AND s.status='active')" +
+        " WHERE p.id=? AND p.is_owner=0 AND p.room_id=? AND p.key_hash=? AND p.key_epoch=? AND p.revoked=0 AND s.status='active')" +
         " AND " + EPOCH_NOT_LOWERED,
       who.id, who.room_id, who.key_hash, who.key_epoch, who.key_epoch),
     retentionGuard(db, who.space_id, who.retention_days, who.retention_rev),
