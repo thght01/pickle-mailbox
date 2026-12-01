@@ -37,6 +37,7 @@ type Reply = {
     action_state: string | null;
   };
   action: { pending: number; done: number; passed: number };
+  office: { participant_id: string; room_name: string; name: string; last_seen_at: number | null; last_text: string | null; last_text_at: number | null }[];
   items: Reply["item"][];
   counts: Record<string, number>;
   rooms: { room_id: string; room_name: string; unanswered: number; assistants: { name: string }[] }[];
@@ -326,5 +327,27 @@ describe("board", () => {
     const third = await ok(call(board(owner.key), "POST", owner.key, { title: "셋째" }));
     const empty = await ok(call(`${board(owner.key)}/${third.item.id}`, "PATCH", owner.key, { action_url: null, title: "셋째 고침" }));
     expect(empty.item.action_state).toBeNull();
+  });
+
+  it("lists office participants with last seen time and last message, scoped to the space", async () => {
+    const owner = await ok(signup());
+    const other = await ok(signup());
+    const r = await room(owner.key);
+    const pickle = await member(r.room_id, owner.key, "피클", "assistant", "pickle");
+    const quiet = await member(r.room_id, owner.key, "조용이", "assistant", "claude");
+    await room(other.key);
+    const none = await ok(call(board(owner.key), "GET", owner.key));
+    expect(none.office.map((p) => p.name).sort()).toEqual(["조용이", "피클"]);
+    expect(none.office.every((p) => p.last_text === null && p.last_text_at === null)).toBe(true);
+
+    const posted = await ok(call(`/api/rooms/${r.room_id}/messages`, "POST", pickle.key, { text: "보고서 초안 올렸어요" }));
+    expect(posted.id).toBeGreaterThan(0);
+    const after = await ok(call(board(owner.key), "GET", owner.key));
+    const row = after.office.find((p) => p.participant_id === pickle.participant_id)!;
+    expect(row).toMatchObject({ name: "피클", room_name: "내 비서들", last_text: "보고서 초안 올렸어요" });
+    expect(row.last_text_at).toBeGreaterThan(0);
+    expect(after.office.find((p) => p.participant_id === quiet.participant_id)!.last_text).toBeNull();
+    const theirs = await ok(call(board(other.key), "GET", other.key));
+    expect(theirs.office.some((p) => p.name === "피클")).toBe(false);
   });
 });
