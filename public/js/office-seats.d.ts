@@ -21,6 +21,12 @@ export const OFFICE_BUBBLE: Readonly<{
 export const OFFICE_STAGE: Readonly<{ width: number; height: number }>;
 export const OFFICE_FOCUS_X: number;
 export function officeWorldBox(stageW: number, stageH: number, aspect?: number, focusX?: number): OfficeWorldBox;
+export function officeSeatLabelBox(
+  seat: OfficeSeat,
+  name: string,
+  stageW?: number,
+  stageH?: number,
+): { l: number; r: number; t: number; b: number };
 export function officeSeatBox(
   seat: OfficeSeat,
   stageW?: number,

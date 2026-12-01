@@ -7,6 +7,7 @@ import {
   assignOfficeSeats,
   emptyOfficeSeats,
   officeSeatBox,
+  officeSeatLabelBox,
   officeWorldBox,
   pickOfficeBubbles,
 } from "../public/js/office-seats.js";
@@ -74,6 +75,22 @@ describe("office seats", () => {
       expect(box.r, `${s.id} right edge`).toBeLessThanOrEqual(OFFICE_STAGE.width);
       expect(box.t, `${s.id} top edge`).toBeGreaterThanOrEqual(0);
       expect(box.b, `${s.id} bottom edge`).toBeLessThanOrEqual(OFFICE_STAGE.height);
+    }
+  });
+
+  it("never puts a bubble over another seat's name pill", () => {
+    const people = ["피클", "인스팅트", "뮤즈", "부이", "팰리", "키링", "큐", "하크", "포크", "클로드"];
+    const seated = OFFICE_SEATS.map((seat, i) => ({ state: i < 4 ? "working" : "resting", seat, person: { name: people[i % people.length] } }));
+    for (const [stageW, stageH] of [[OFFICE_STAGE.width, OFFICE_STAGE.height], [533, 300]]) {
+      const picked = pickOfficeBubbles(seated, { stageW, stageH, max: 4 });
+      for (const pick of picked) {
+        const box = officeSeatBox({ ...seatById(pick.seatId)!, bubble: pick.bubble }, stageW, stageH);
+        for (const entry of seated) {
+          if (entry.seat.id === pick.seatId) continue;
+          const label = officeSeatLabelBox(entry.seat, entry.person.name, stageW, stageH);
+          expect(overlaps(box, label), `${pick.seatId} bubble covers ${entry.seat.id} label at ${stageW}`).toBe(false);
+        }
+      }
     }
   });
 

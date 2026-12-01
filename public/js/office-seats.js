@@ -108,6 +108,18 @@ export function emptyOfficeSeats(seated) {
 
 const overlap = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
 
+/** 자리 이름 알약의 대략적인 상자(px). 캐릭터 아래 가운데에 놓이는 이름표라, 말풍선이 이 위로 열리면
+ * 글자가 가려진다. 이름 길이로 폭을 어림한다(CSS 의 9~11px 글자 기준). */
+export function officeSeatLabelBox(seat, name, stageW = OFFICE_STAGE.width, stageH = OFFICE_STAGE.height) {
+  const cx = (seat.x / 100) * stageW;
+  const cy = (seat.y / 100) * stageH;
+  const charW = Math.min(64, Math.max(20, 0.4 * 0.13 * stageW));
+  const charH = (charW * 80) / 64;
+  const width = Math.min(96, Math.max(24, String(name ?? "").length * 9 + 10));
+  const top = cy + charH / 2 - 2;
+  return { l: cx - width / 2, r: cx + width / 2, t: top, b: top + 16 };
+}
+
 /** 기본으로 띄울 말풍선. 우선순위(검수 대기 → 열일 중 → 쉬는 중) 순으로, 이미 고른 말풍선·네온 사인·
  * 무대 밖으로 나가는 자리는 건너뛰고 서로 겹치지 않는 자리만 고른다. 같은 순위 안에서는 이미 고른 자리에서
  * 가장 먼 자리를 먼저 골라 말풍선이 한쪽에 몰리지 않게 한다.
@@ -134,12 +146,18 @@ export function pickOfficeBubbles(seated, { stageW = OFFICE_STAGE.width, stageH 
   const picked = [];
   const boxes = [];
   const pickedSeats = [];
-  // 자리마다 정해진 방향이 화면 밖으로 나가면 다른 방향(위→오른쪽→왼쪽→아래)을 차례로 시도한다.
+  // 다른 자리의 이름 알약은 가리지 않는다(자기 이름표는 제외).
+  const labels = seated.map((entry) => ({
+    seatId: entry.seat.id,
+    box: officeSeatLabelBox(entry.seat, entry.person?.name, stageW, stageH),
+  }));
+  // 자리마다 정해진 방향이 화면 밖으로 나가거나 이름표를 가리면 다음 방향(위→오른쪽→왼쪽→아래)을 시도한다.
   const roomFor = (seat) => {
     for (const bubble of [seat.bubble, "up", "right", "left", "down"]) {
       const box = officeSeatBox({ ...seat, bubble }, stageW, stageH);
       if (box.l < viewX || box.r > viewX + viewW || box.t < viewY || box.b > viewY + viewH) continue;
       if (overlap(box, sign)) continue;
+      if (labels.some((label) => label.seatId !== seat.id && overlap(label.box, box))) continue;
       if (boxes.some((taken) => overlap(taken, box))) continue;
       return { box, bubble };
     }
