@@ -147,8 +147,9 @@ export function assistantText(
   ].join("\n");
 }
 
-/** URL 전용 비서용 안내(?a=guide): 방 규칙과 URL만으로 읽기·쓰기·상태 바꾸는 법.
- * 키가 든 완성 주소를 보여 주므로 이 안내 자체도 키와 같이 다뤄야 한다(로그·링크 미리보기 유출 주의). */
+/** URL 진입 비서용 안내(?a=guide): 방 규칙과 읽기·쓰기·상태 바꾸는 법.
+ * 키는 싣지 않고 <키> 자리 표시자만 쓴다. 읽기·안내 열기는 헤더(x-mailbox-key)가 기본이고
+ * ?k= 주소 형태는 헤더를 못 쓸 때의 마지막 수단으로만 안내한다. */
 export function urlActionGuide(baseUrl: string, roomId: string, name: string, roomName: string): string {
   const base = roomBase(baseUrl, roomId);
   const root = baseUrl.replace(/\/+$/, "");
