@@ -1,7 +1,7 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.7.0";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.7.0";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.0";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.0";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.7.0";
+} from "./constants.js?v=2.8.0";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -29,13 +29,14 @@ import {
   dateKeyOf,
   el,
   filterFreshMessages,
+  formatAgo,
   formatDateLabel,
   formatTime,
   icon,
   isLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.7.0";
+} from "./dom.js?v=2.8.0";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -49,7 +50,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.7.0";
+} from "./keystore.js?v=2.8.0";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -63,9 +64,9 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.7.0&history=2&maintenance=1&board=16";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.7.0";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.7.0";
+} from "./sheets.js?v=2.8.0&history=2&maintenance=1&board=16";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.0";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.0";
 import {
   OFFICE_BG_URL,
   OFFICE_FOCUS_X,
@@ -79,10 +80,10 @@ import {
   officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
-} from "./office-seats.js?v=2.7.0&board=18";
-import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.7.0";
-import { initTheme } from "./theme.js?v=2.7.0";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.7.0";
+} from "./office-seats.js?v=2.8.0&board=18";
+import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.0";
+import { initTheme } from "./theme.js?v=2.8.0";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.0";
 
 initTheme();
 applyChatPreferences();
@@ -137,6 +138,17 @@ const state = {
   memberFilter: "all",
   guestMeta: { roomName: "", meName: "", meId: "" },
   replyTo: null,
+  // v2.8 방 도구 — 북마크·스레드·검색·진행 단계 상태
+  bookmarks: new Set(),
+  bookmarkOnly: false,
+  threadView: false,
+  threadOpen: new Set(),
+  searchQuery: "",
+  searchResults: [],
+  searchCount: 0,
+  searchState: "idle",
+  searchError: "",
+  searchTimer: null,
 
   mobilePane: "rooms", // 'rooms' | 'chat' | 'settings'
   settingsOpen: false,
@@ -1079,6 +1091,11 @@ function resetRoomView(roomId) {
   state.guestMeta = { roomName: "", meName: "", meId: "" };
   state.memberFilter = "all";
   state.replyTo = null;
+  state.bookmarks = new Set();
+  state.bookmarkOnly = false;
+  state.threadView = false;
+  state.threadOpen.clear();
+  clearSearch();
   state.settingsOpen = false;
 }
 
@@ -1121,15 +1138,19 @@ async function pollCurrentRoom(initial = false, refreshOverview = false) {
     const idle = Date.now() - state.lastInputAt >= IDLE_THRESHOLD_MS;
     const overviewInterval = idle ? POLL_OVERVIEW_IDLE_MS : POLL_OVERVIEW_ACTIVE_MS;
     const loadOverview = opening || refreshOverview || Date.now() - state.lastOverviewAt >= overviewInterval;
-    const extraPromises = loadOverview
-      ? [
-          apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/participants`, { spaceKey, participantKey })
-            .catch((err) => { if (!isGuest) throw err; return null; }),
-          ...(!isGuest ? [apiRequest("/api/rooms", { spaceKey })] : []),
-        ]
-      : [];
+    const partPromise = loadOverview
+      ? apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/participants`, { spaceKey, participantKey })
+          .catch((err) => { if (!isGuest) throw err; return null; })
+      : Promise.resolve(null);
+    const roomsPromise = loadOverview && !isGuest ? apiRequest("/api/rooms", { spaceKey }) : Promise.resolve(null);
+    // 방을 열 때 한 번만 북마크 목록을 받아 별 표시에 쓴다(공간 열쇠 전용).
+    const bookmarksPromise = !isGuest && opening
+      ? apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/bookmarks`, { spaceKey }).catch(() => null)
+      : Promise.resolve(null);
 
-    const [msgData, partData, roomsData] = await Promise.all([msgPromise, ...extraPromises]);
+    const [msgData, partData, roomsData, bookmarksData] = await Promise.all([
+      msgPromise, partPromise, roomsPromise, bookmarksPromise,
+    ]);
     // 보안 수칙 2: 거절·키 교체·방 변경 전에 시작된 늦은 응답은 즉시 폐기
     if (sGen !== state.sessionGen || rGen !== state.roomGen) return;
     state.imageUploads = msgData.image_uploads === true;
@@ -1167,6 +1188,11 @@ async function pollCurrentRoom(initial = false, refreshOverview = false) {
       if (Array.isArray(roomsData?.rooms)) {
         state.rooms = roomsData.rooms;
       }
+    }
+    if (Array.isArray(bookmarksData?.bookmarks)) {
+      state.bookmarks = new Set(bookmarksData.bookmarks
+        .map((b) => Number(b.message_id)).filter((id) => Number.isSafeInteger(id) && id > 0));
+      chatToolsSync?.();
     }
 
     const incoming = Array.isArray(msgData?.messages) ? msgData.messages : [];
@@ -1476,6 +1502,7 @@ function syncDynamicConversationUI(newMessages = []) {
   if (statusContainer) renderStatusSlot(statusContainer);
   if (stripContainer) renderRoomStatusStrip(stripContainer);
   if (msgContainer) renderMessagesTimeline(msgContainer, false, newMessages);
+  chatToolsSync?.();
   if (roomsContainer) renderRoomListItems(roomsContainer);
   if (membersContainer) renderDesktopMembersList(membersContainer);
   const relayButton = document.getElementById("manual-relay-action");
@@ -1613,6 +1640,521 @@ function renderStatusSlot(slot) {
   );
 }
 
+/* =========================================================================
+   v2.8 방 도구 — 검색 · 북마크 · 스레드 보기 · 진행 단계 · 연결 상태 대시보드
+   값은 모두 서버 API(공간 열쇠)에서만 받고, 화면은 data-* 와 class 로만 바꾼다(CSP: 인라인 style 금지).
+   ========================================================================= */
+const MESSAGE_STAGE_OPTIONS = Object.freeze([
+  ["draft", "초안"],
+  ["review", "검수중"],
+  ["approval", "승인대기"],
+  ["done", "완료"],
+]);
+const MESSAGE_STAGE_LABELS = Object.freeze(Object.fromEntries(MESSAGE_STAGE_OPTIONS));
+const PRESENCE_STATUS = Object.freeze({
+  working: { label: "일하는중", tone: "working" },
+  resting: { label: "쉬는중", tone: "resting" },
+  meeting: { label: "회의중", tone: "meeting" },
+  off: { label: "끝", tone: "off" },
+});
+const PRESENCE_SUMMARY = Object.freeze([
+  ["working", "일하는중"],
+  ["resting", "쉬는중"],
+  ["meeting", "회의중"],
+  ["off", "끝"],
+]);
+
+let chatToolsSync = null;
+let searchSignature = "";
+
+function messageStageLabel(stage) {
+  return stage && Object.hasOwn(MESSAGE_STAGE_LABELS, stage) ? MESSAGE_STAGE_LABELS[stage] : null;
+}
+
+function refreshTimeline() {
+  const box = document.getElementById("messages-scroll-box");
+  if (box) renderMessagesTimeline(box);
+  chatToolsSync?.();
+}
+
+/** 검색어·결과 상태를 비우고 입력칸까지 되돌린다. 방을 바꿀 때도 부른다. */
+function clearSearch() {
+  if (state.searchTimer !== null) {
+    clearTimeout(state.searchTimer);
+    state.searchTimer = null;
+  }
+  state.searchQuery = "";
+  state.searchResults = [];
+  state.searchCount = 0;
+  state.searchState = "idle";
+  state.searchError = "";
+  searchSignature = "";
+  const input = document.getElementById("chat-search-input");
+  if (input && input.value) input.value = "";
+  chatToolsSync?.();
+}
+
+async function runSearch(query) {
+  const roomId = state.currentRoomId;
+  if (!roomId || state.route === "guest") return;
+  const sGen = state.sessionGen;
+  const rGen = state.roomGen;
+  state.searchState = "loading";
+  chatToolsSync?.();
+  try {
+    const data = await apiRequest(
+      `/api/rooms/${encodeURIComponent(roomId)}/search?q=${encodeURIComponent(query)}`,
+      { spaceKey: getSpaceKey() },
+    );
+    if (sGen !== state.sessionGen || rGen !== state.roomGen) return;
+    state.searchResults = Array.isArray(data?.messages) ? data.messages : [];
+    state.searchCount = Number.isSafeInteger(data?.count) ? data.count : state.searchResults.length;
+    state.searchState = "done";
+    state.searchError = "";
+  } catch (err) {
+    if (sGen !== state.sessionGen || rGen !== state.roomGen) return;
+    if (isAuthRefusal(err)) {
+      handleDefinitiveAuthRefusal(err, false);
+      return;
+    }
+    state.searchState = "error";
+    state.searchError = errorMessage(err);
+  }
+  chatToolsSync?.();
+}
+
+/** 지금 불러온 글 안에서 그 자리로 이동한다. 접힌 스레드·북마크 필터 때문에 가려졌으면 먼저 펼친다. */
+function jumpToMessage(id) {
+  const mid = Number(id);
+  if (!state.messages.some((m) => Number(m.id) === mid)) return false;
+  if (state.bookmarkOnly) {
+    state.bookmarkOnly = false;
+    refreshTimeline();
+  }
+  if (state.threadView) {
+    const byId = new Map(state.messages.map((m) => [Number(m.id), m]));
+    const root = threadRootIdOf(byId.get(mid), byId);
+    if (root !== null && !state.threadOpen.has(root)) {
+      state.threadOpen.add(root);
+      refreshTimeline();
+    }
+  }
+  const box = document.getElementById("messages-scroll-box");
+  const node = box?.querySelector(`[data-message-id="${mid}"]`);
+  if (!node) return false;
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  node.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
+  box.querySelectorAll(".msg-row.is-flash").forEach((n) => n.classList.remove("is-flash"));
+  node.classList.add("is-flash");
+  window.setTimeout(() => node.classList.remove("is-flash"), 1800);
+  return true;
+}
+
+function renderSearchPanel(panel) {
+  clearNode(panel);
+  if (!state.searchQuery.trim()) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  const statusText = state.searchState === "loading"
+    ? "찾는 중…"
+    : state.searchState === "error"
+      ? "검색할 수 없어요"
+      : `결과 ${state.searchCount}건`;
+  panel.appendChild(
+    el(
+      "div",
+      { className: "chat-search-head" },
+      el("span", { className: "chat-search-head-text", text: statusText, role: "status" }),
+      el("button", {
+        type: "button",
+        className: "mini-action-btn",
+        onClick: () => clearSearch(),
+      }, "검색 닫기"),
+    ),
+  );
+  if (state.searchState === "error") {
+    panel.appendChild(el("p", { className: "chat-search-note", text: state.searchError }));
+    return;
+  }
+  if (state.searchState !== "done") return;
+  if (!state.searchResults.length) {
+    panel.appendChild(el("p", { className: "chat-search-note", text: "맞는 글이 없어요. 다른 낱말로 찾아보세요." }));
+    return;
+  }
+  const list = el("div", { className: "chat-search-list" });
+  const note = el("p", {
+    className: "chat-search-note search-jump-note",
+    hidden: true,
+    text: "아직 불러오지 않은 글입니다. 대화 위쪽의 '이전 글 더 보기'로 불러오면 그 자리로 이동합니다.",
+  });
+  for (const row of state.searchResults) {
+    const meta = kindMeta({ kind: row.sender_kind, ai_type: row.ai_type });
+    const stageLabel = messageStageLabel(row.stage);
+    const fileLine = row.filename ? `[파일] ${row.filename} · ` : "";
+    list.appendChild(
+      el(
+        "button",
+        {
+          type: "button",
+          className: "search-result",
+          onClick: () => {
+            if (!jumpToMessage(row.id)) note.hidden = false;
+          },
+        },
+        el(
+          "span",
+          { className: "search-result-meta" },
+          el("span", { className: "sender-name", dataset: { kind: meta.id }, text: row.sender }),
+          el("time", { text: `${formatDateLabel(row.created_at)} ${formatTime(row.created_at)}` }),
+          stageLabel ? el("span", { className: "stage-badge", dataset: { stage: row.stage }, text: stageLabel }) : null,
+        ),
+        el("span", { className: "search-result-text", text: fileLine + (row.text || "(본문 없음)") }),
+      ),
+    );
+  }
+  panel.append(list, note);
+}
+
+function buildChatTools() {
+  const searchInput = el("input", {
+    type: "search",
+    id: "chat-search-input",
+    className: "chat-search-input",
+    placeholder: "본문·작성자·파일명 검색",
+    "aria-label": "방 글 검색",
+    autocomplete: "off",
+    enterkeyhint: "search",
+    maxlength: "60",
+  });
+  searchInput.value = state.searchQuery;
+  const searchClear = el(
+    "button",
+    {
+      type: "button",
+      className: "chat-search-clear",
+      "aria-label": "검색어 지우기",
+      title: "검색어 지우기",
+      hidden: true,
+      onClick: () => {
+        clearSearch();
+        document.getElementById("chat-search-input")?.focus();
+      },
+    },
+    icon("close", "icon-sm"),
+  );
+  const panel = el("div", { className: "chat-search-panel", role: "region", "aria-label": "검색 결과", hidden: true });
+  const threadBtn = el("button", { type: "button", className: "tool-chip", title: "같은 글에 달린 답글을 묶어서 보기" });
+  const bookmarkBtn = el("button", { type: "button", className: "tool-chip", title: "별표한 글만 보기" });
+  const presenceBtn = el("button", {
+    type: "button",
+    className: "tool-chip",
+    title: "연결 상태 대시보드 (지금 상태·마지막 활동·오늘 전송량)",
+    onClick: (e) => void openPresenceSheet(e.currentTarget),
+  }, icon("users", "icon-sm"), el("span", { text: "상태" }));
+  const sync = () => {
+    searchClear.hidden = !searchInput.value;
+    const threaded = Boolean(state.threadView);
+    threadBtn.classList.toggle("is-on", threaded);
+    threadBtn.setAttribute("aria-pressed", String(threaded));
+    clearNode(threadBtn);
+    threadBtn.append(icon("thread", "icon-sm"), el("span", { text: threaded ? "스레드 보는 중" : "스레드로 보기" }));
+    const bookmarked = Boolean(state.bookmarkOnly);
+    bookmarkBtn.classList.toggle("is-on", bookmarked);
+    bookmarkBtn.setAttribute("aria-pressed", String(bookmarked));
+    clearNode(bookmarkBtn);
+    bookmarkBtn.append(icon("star", "icon-sm"), el("span", { text: `북마크 ${state.bookmarks.size}` }));
+    const signature = [state.searchQuery, state.searchState, state.searchCount, state.searchResults[0]?.id ?? 0].join("|");
+    if (signature !== searchSignature) {
+      searchSignature = signature;
+      renderSearchPanel(panel);
+    }
+  };
+  threadBtn.addEventListener("click", () => {
+    state.threadView = !state.threadView;
+    state.threadOpen.clear();
+    refreshTimeline();
+  });
+  bookmarkBtn.addEventListener("click", () => {
+    state.bookmarkOnly = !state.bookmarkOnly;
+    refreshTimeline();
+  });
+  searchInput.addEventListener("input", () => {
+    state.searchQuery = searchInput.value;
+    if (state.searchTimer !== null) {
+      clearTimeout(state.searchTimer);
+      state.searchTimer = null;
+    }
+    const query = state.searchQuery.trim();
+    if (!query) {
+      state.searchResults = [];
+      state.searchCount = 0;
+      state.searchState = "idle";
+      chatToolsSync?.();
+      return;
+    }
+    state.searchState = "loading";
+    chatToolsSync?.();
+    state.searchTimer = window.setTimeout(() => {
+      state.searchTimer = null;
+      void runSearch(query);
+    }, 280);
+  });
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      clearSearch();
+    }
+  });
+  chatToolsSync = sync;
+  sync();
+  return el(
+    "div",
+    { className: "chat-tools", role: "group", "aria-label": "방 도구" },
+    el("div", { className: "chat-search" }, icon("search", "icon-sm"), searchInput, searchClear),
+    el("div", { className: "chat-tools-actions" }, threadBtn, bookmarkBtn, presenceBtn),
+    panel,
+  );
+}
+
+/** 북마크 토글 — 별표를 먼저 바꾸고 서버에 저장한다. */
+async function toggleBookmark(message) {
+  if (state.route === "guest") return;
+  const roomId = state.currentRoomId;
+  const id = Number(message.id);
+  if (!roomId || !Number.isSafeInteger(id)) return;
+  const roomGen = state.roomGen;
+  const had = state.bookmarks.has(id);
+  const auth = { spaceKey: getSpaceKey() };
+  try {
+    if (had) {
+      await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/bookmarks/${id}`, { method: "DELETE", ...auth });
+    } else {
+      await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/bookmarks`, {
+        method: "POST",
+        ...auth,
+        body: { message_id: id },
+      });
+    }
+    if (roomGen !== state.roomGen) return;
+    if (had) state.bookmarks.delete(id);
+    else state.bookmarks.add(id);
+    refreshTimeline();
+  } catch (err) {
+    if (roomGen !== state.roomGen) return;
+    if (isAuthRefusal(err)) {
+      handleDefinitiveAuthRefusal(err, false);
+      return;
+    }
+    if (had && err?.code === "not_found") {
+      state.bookmarks.delete(id);
+      refreshTimeline();
+      return;
+    }
+    state.statusBanner = { kind: "warn", text: errorMessage(err) };
+    syncDynamicConversationUI();
+  }
+}
+
+/** 진행 단계 저장 — 배지가 바로 바뀌도록 state.messages 안의 글도 함께 고친다. */
+async function saveMessageStage(message, stage) {
+  const roomId = state.currentRoomId;
+  const id = Number(message.id);
+  if (!roomId || !Number.isSafeInteger(id)) return false;
+  const roomGen = state.roomGen;
+  try {
+    const result = await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/messages/${id}/stage`, {
+      method: "PATCH",
+      spaceKey: getSpaceKey(),
+      body: { stage: stage ?? null },
+    });
+    if (roomGen !== state.roomGen) return false;
+    const next = result?.stage ?? null;
+    const target = state.messages.find((m) => Number(m.id) === id);
+    if (target) {
+      if (next) target.stage = next;
+      else delete target.stage;
+    }
+    refreshTimeline();
+    return true;
+  } catch (err) {
+    if (roomGen !== state.roomGen) return false;
+    if (isAuthRefusal(err)) {
+      handleDefinitiveAuthRefusal(err, false);
+      return false;
+    }
+    state.statusBanner = { kind: "warn", text: errorMessage(err) };
+    syncDynamicConversationUI();
+    return false;
+  }
+}
+
+function openStageSheet(message, trigger) {
+  const current = message.stage ?? null;
+  sheets.openSheet({
+    title: "진행 단계",
+    trigger,
+    buildBody: (body, close) => {
+      body.appendChild(
+        el("p", { className: "field-hint", text: "이 글의 진행 단계를 골라 주세요. 방 사람 모두에게 배지로 보입니다." }),
+      );
+      const list = el("div", { className: "stage-options", role: "group", "aria-label": "진행 단계 선택" });
+      for (const [value, label] of MESSAGE_STAGE_OPTIONS) {
+        const selected = current === value;
+        list.appendChild(
+          el(
+            "button",
+            {
+              type: "button",
+              className: `stage-option${selected ? " is-selected" : ""}`,
+              "aria-pressed": String(selected),
+              onClick: async (e) => {
+                e.currentTarget.disabled = true;
+                if (await saveMessageStage(message, value)) close();
+                else e.currentTarget.disabled = false;
+              },
+            },
+            el("span", { className: "stage-badge", dataset: { stage: value }, text: label }),
+            selected ? icon("check", "icon-sm") : null,
+          ),
+        );
+      }
+      if (current) {
+        list.appendChild(
+          el(
+            "button",
+            {
+              type: "button",
+              className: "stage-option stage-option-clear",
+              onClick: async (e) => {
+                e.currentTarget.disabled = true;
+                if (await saveMessageStage(message, null)) close();
+                else e.currentTarget.disabled = false;
+              },
+            },
+            "배지 없애기",
+          ),
+        );
+      }
+      body.appendChild(list);
+    },
+  });
+}
+
+/** 연결 상태 대시보드 — 참가자별 지금 상태·마지막 활동·오늘 전송량(한도 200). */
+async function openPresenceSheet(trigger) {
+  const roomId = state.currentRoomId;
+  if (!roomId) return;
+  const sGen = state.sessionGen;
+  const rGen = state.roomGen;
+  sheets.openSheet({
+    title: "연결 상태",
+    trigger,
+    panelClass: "presence-sheet",
+    buildBody: (body) => {
+      const summary = el("div", { className: "presence-summary", role: "status", "aria-live": "polite" });
+      const list = el("div", { className: "presence-list" });
+      const note = el("p", { className: "field-hint", text: "불러오는 중…" });
+      const refreshBtn = el(
+        "button",
+        { type: "button", className: "btn btn-sm" },
+        icon("refresh", "icon-sm"),
+        "새로고침",
+      );
+      body.append(
+        el("div", { className: "presence-head" },
+          el("p", { className: "presence-lead", text: "지금 상태 · 마지막 활동 · 오늘 전송량" }),
+          refreshBtn),
+        summary,
+        note,
+        list,
+      );
+      const load = async () => {
+        note.hidden = false;
+        note.textContent = "불러오는 중…";
+        try {
+          const data = await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/presence`, {
+            spaceKey: getSpaceKey(),
+          });
+          if (sGen !== state.sessionGen || rGen !== state.roomGen) return;
+          note.hidden = true;
+          renderPresence(summary, list, data);
+        } catch (err) {
+          if (sGen !== state.sessionGen || rGen !== state.roomGen) return;
+          if (isAuthRefusal(err)) {
+            sheets.closeSheet();
+            handleDefinitiveAuthRefusal(err, false);
+            return;
+          }
+          note.textContent = errorMessage(err);
+        }
+      };
+      refreshBtn.addEventListener("click", () => void load());
+      void load();
+    },
+  });
+}
+
+function renderPresence(summary, list, data) {
+  clearNode(summary);
+  clearNode(list);
+  const counts = data?.summary ?? {};
+  const dayLimit = Number(data?.limits?.send_day) || 200;
+  const nowSec = Number(data?.now) || nowSeconds();
+  for (const [key, label] of PRESENCE_SUMMARY) {
+    summary.appendChild(
+      el("span", { className: "presence-count", dataset: { tone: key } },
+        el("b", { text: String(counts[key] ?? 0) }),
+        el("span", { text: label })),
+    );
+  }
+  const rows = Array.isArray(data?.participants) ? data.participants : [];
+  if (!rows.length) {
+    list.appendChild(el("p", { className: "field-hint", text: "이 방에는 아직 참가자가 없습니다." }));
+    return;
+  }
+  for (const p of rows) {
+    const meta = kindMeta({ kind: p.kind, ai_type: p.ai_type });
+    const presence = p.status && Object.hasOwn(PRESENCE_STATUS, p.status) ? PRESENCE_STATUS[p.status] : null;
+    const lastSec = Number(p.last_post_at || p.last_read_at || 0);
+    const sent = Number(p.sent_today || 0);
+    list.appendChild(
+      el(
+        "div",
+        { className: `presence-row${p.revoked ? " is-revoked" : ""}` },
+        buildAvatar(p.name, meta.id, "presence-avatar", profileWithAvatar(p)),
+        el(
+          "div",
+          { className: "presence-body" },
+          el(
+            "div",
+            { className: "presence-name" },
+            el("span", { className: "sender-name", dataset: { kind: meta.id }, text: p.name }),
+            el("span", { className: "chip", text: p.revoked ? "폐기됨" : meta.label }),
+            el("span", {
+              className: "presence-status",
+              dataset: { tone: presence ? presence.tone : "none" },
+              text: presence ? presence.label : "상태 없음",
+            }),
+          ),
+          p.status_task ? el("p", { className: "presence-task", text: p.status_task }) : null,
+          el("p", {
+            className: "presence-meta",
+            text: `마지막 활동 ${lastSec ? formatAgo(lastSec, nowSec) : "기록 없음"} · 오늘 ${sent}/${dayLimit}건`,
+          }),
+          el("progress", {
+            className: "presence-bar",
+            max: String(dayLimit),
+            value: String(Math.min(sent, dayLimit)),
+            "aria-label": `${p.name} 오늘 전송 ${sent}/${dayLimit}건`,
+          }),
+        ),
+      ),
+    );
+  }
+}
+
 function renderRoomListItems(listBox) {
   clearNode(listBox);
   if (!state.rooms.length) {
@@ -1739,6 +2281,18 @@ function buildChoiceButtons(m, { room, isGuest, auth, isCurrent, scrollBox }) {
   return wrap;
 }
 
+/** 답장 체인의 최상위 글 id. 부모가 지금 불러온 글 안에 없으면 null(스레드 없음). */
+function threadRootIdOf(message, byId) {
+  let id = message?.reply_to ?? null;
+  let guard = 0;
+  while (id !== null && byId.has(Number(id)) && guard++ < 64) {
+    const parent = byId.get(Number(id));
+    if (!parent.reply_to || !byId.has(Number(parent.reply_to))) return Number(id);
+    id = Number(parent.reply_to);
+  }
+  return null;
+}
+
 function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) {
   imageViewer.resetViewport();
   const oldTop = scrollBox.scrollTop;
@@ -1783,14 +2337,17 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
   if (restoreHistoryFocus) (historyButton ?? scrollBox).focus({ preventScroll: true });
 
   // 렌더링 직전에도 항상 30일 만료 필터 강제 적용
-  const fresh = filterFreshMessages(state.messages, nowSeconds(), state.retentionDays);
+  const freshAll = filterFreshMessages(state.messages, nowSeconds(), state.retentionDays);
+  // 북마크만 보기 — 별표한 글만 남긴다.
+  const fresh = state.bookmarkOnly ? freshAll.filter((m) => state.bookmarks.has(Number(m.id))) : freshAll;
   if (!fresh.length) {
+    const bookmarkEmpty = state.bookmarkOnly;
     scrollBox.appendChild(
       el(
         "div",
         { className: "empty-state" },
-        el("p", { text: "아직 글이 없어요. 참가자를 넣고 첫 글을 써 보세요" }),
-        !isGuest
+        el("p", { text: bookmarkEmpty ? "북마크한 글이 없어요. 글 옆 별표를 누르면 여기에 모입니다." : "아직 글이 없어요. 참가자를 넣고 첫 글을 써 보세요" }),
+        !isGuest && !bookmarkEmpty
           ? el(
               "button",
               {
@@ -1800,6 +2357,20 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
               },
               icon("plus", "icon-sm"),
               "참가자 넣기",
+            )
+          : null,
+        bookmarkEmpty
+          ? el(
+              "button",
+              {
+                type: "button",
+                className: "btn",
+                onClick: () => {
+                  state.bookmarkOnly = false;
+                  refreshTimeline();
+                },
+              },
+              "전체 글 보기",
             )
           : null,
       ),
@@ -1828,7 +2399,36 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
 
   let prevSender = null;
   let prevAt = 0;
+  // 스레드 보기: 답글이 달린 글은 부모(root) 아래에 묶고, 펼친 스레드만 자식을 이어서 보여 준다.
+  const byId = new Map(fresh.map((m) => [Number(m.id), m]));
+  const childrenByRoot = new Map();
+  const roots = [];
   for (const m of fresh) {
+    const root = threadRootIdOf(m, byId);
+    if (root === null) {
+      roots.push(m);
+      continue;
+    }
+    const kids = childrenByRoot.get(Number(root)) ?? [];
+    kids.push(m);
+    childrenByRoot.set(Number(root), kids);
+  }
+  const sequence = [];
+  if (!state.threadView) {
+    for (const m of fresh) sequence.push({ m, depth: 0, replies: [] });
+  } else {
+    for (const root of roots) {
+      const replies = childrenByRoot.get(Number(root.id)) ?? [];
+      sequence.push({ m: root, depth: 0, replies });
+      if (state.threadOpen.has(Number(root.id))) {
+        for (const child of replies) {
+          sequence.push({ m: child, depth: child.reply_to === root.id ? 1 : 2, replies: [] });
+        }
+      }
+    }
+  }
+  for (const item of sequence) {
+    const m = item.m;
     const dk = dateKeyOf(m.created_at);
     const newDay = Boolean(dk && dk !== prevDateKey);
     if (newDay) {
@@ -1915,7 +2515,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
 
     // 같은 사람이 5분 안에 이어 쓴 글은 한 묶음으로 보여 아바타·이름 반복을 없앤다.
     const senderKey = String(m.relayed_for || m.participant_id || m.sender);
-    const grouped = !serverRelayed && prevSender === senderKey && m.created_at - prevAt < 300;
+    const grouped = !serverRelayed && item.depth === 0 && prevSender === senderKey && m.created_at - prevAt < 300;
     // Relay attribution belongs on each message, even next to a reply from the same assistant.
     prevSender = serverRelayed ? null : senderKey;
     prevAt = m.created_at;
@@ -1935,6 +2535,52 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
       },
       icon("reply", "icon-sm"),
     );
+    // 북마크(별표)와 진행 단계 — 주인 화면에서만. 터치에서는 말풍선을 누르면 함께 펼쳐진다.
+    const starred = state.bookmarks.has(Number(m.id));
+    const starBtn = isGuest
+      ? null
+      : el(
+          "button",
+          {
+            type: "button",
+            className: `msg-icon-btn msg-star${starred ? " is-on" : ""}`,
+            "aria-pressed": String(starred),
+            "aria-label": starred ? "북마크 해제" : "이 글 북마크",
+            title: starred ? "북마크 해제" : "별표로 북마크",
+            onClick: () => void toggleBookmark(m),
+          },
+          icon("star", "icon-sm"),
+        );
+    const stageNow = messageStageLabel(m.stage);
+    const stageBtn = isGuest
+      ? null
+      : el(
+          "button",
+          {
+            type: "button",
+            className: "msg-icon-btn msg-stage-btn",
+            "aria-label": `${displaySender}의 글 진행 단계 바꾸기`,
+            title: stageNow ? `진행 단계: ${stageNow}` : "진행 단계 정하기",
+            onClick: (e) => openStageSheet(m, e.currentTarget),
+          },
+          icon("flag", "icon-sm"),
+        );
+    const stageBadge = stageNow
+      ? isGuest
+        ? el("span", { className: "stage-badge", dataset: { stage: m.stage }, text: stageNow })
+        : el(
+            "button",
+            {
+              type: "button",
+              className: "stage-badge",
+              dataset: { stage: m.stage },
+              title: "진행 단계 바꾸기",
+              "aria-label": `진행 단계 ${stageNow} · 바꾸기`,
+              onClick: (e) => openStageSheet(m, e.currentTarget),
+            },
+            stageNow,
+          )
+      : null;
     // 이름과 같은 종류 칩("부이 [부이]")은 중복이라 생략한다.
     const sameLabel = kMeta.label.replace(/\s+/g, "").toLowerCase() === String(displaySender).replace(/\s+/g, "").toLowerCase();
     // 비서 이름을 누르면 그 비서에게만 말하는 @이름을 입력창에 넣는다.
@@ -1946,6 +2592,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
       m.reply_to
         ? el("div", { className: "msg-reply-ref", text: `#${m.reply_to} 글에 답장` })
         : null,
+      stageBadge,
       m.image ? imageViewer.render(m, {
         path: `/api/rooms/${encodeURIComponent(room.room_id)}/image/${m.id}`,
         auth,
@@ -2021,7 +2668,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
 
     const row = el(
       "article",
-      { className: `msg-row${isMine ? " is-mine" : ""}${grouped ? " is-grouped" : ""}${state.actionMsgId === m.id ? " show-actions" : ""}`, dataset: { messageId: String(m.id), kind: kMeta.id } },
+      { className: `msg-row${isMine ? " is-mine" : ""}${grouped ? " is-grouped" : ""}${item.depth ? ` is-thread-child is-thread-depth-${item.depth}` : ""}${state.actionMsgId === m.id ? " show-actions" : ""}`, dataset: { messageId: String(m.id), kind: kMeta.id } },
       grouped
         ? el("span", { className: "avatar-spacer", "aria-hidden": "true" })
         : buildAvatar(displaySender, kMeta.id, isMine ? "workspace-own-avatar" : "", profileWithAvatar(matchedMember)),
@@ -2029,12 +2676,34 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
         "div",
         { className: "msg-col" },
         metaRow,
-        el("div", { className: "msg-bubble-row" }, bubble, replyBtn),
+        el("div", { className: "msg-bubble-row" }, bubble, replyBtn, starBtn, stageBtn),
         footer,
       ),
     );
 
     scrollBox.appendChild(row);
+    if (item.replies.length) {
+      const expanded = state.threadOpen.has(Number(m.id));
+      const names = [...new Set(item.replies.map((r) => r.sender))].join(", ");
+      const toggle = el(
+        "button",
+        {
+          type: "button",
+          className: "thread-toggle",
+          "aria-expanded": String(expanded),
+          onClick: () => {
+            const key = Number(m.id);
+            if (state.threadOpen.has(key)) state.threadOpen.delete(key);
+            else state.threadOpen.add(key);
+            refreshTimeline();
+          },
+        },
+        icon("thread", "icon-sm"),
+        el("span", { text: `답글 ${item.replies.length}개 ${expanded ? "접기" : "보기"}` }),
+        el("span", { className: "thread-names", text: names }),
+      );
+      scrollBox.appendChild(el("div", { className: "thread-summary" }, toggle));
+    }
     if (newMessages.includes(m)) window.EunhoFX?.develop(bubble, 700);
   }
 
@@ -2543,6 +3212,140 @@ function buildComposer({ isGuest }) {
       )
     : null;
 
+  /* 음성 받아쓰기 — Web Speech API(ko-KR). 지원하지 않는 브라우저·권한 거부는 안내 문구로 대신한다. */
+  const micBtn = el(
+    "button",
+    {
+      type: "button",
+      className: "btn btn-nowrap",
+      id: "composer-mic",
+      title: "음성으로 입력",
+      "aria-label": "음성 입력 시작",
+      "aria-pressed": "false",
+    },
+    icon("mic", "icon-sm"),
+  );
+  const micStatus = el("p", { className: "composer-hint", role: "status", "aria-live": "polite", hidden: true });
+  let speech = null;
+  let micListening = false;
+  let micWatchdog = null;
+  const clearMicWatchdog = () => {
+    if (micWatchdog !== null) {
+      clearTimeout(micWatchdog);
+      micWatchdog = null;
+    }
+  };
+  const setMicListening = (on) => {
+    micListening = on;
+    if (!on) clearMicWatchdog();
+    micBtn.classList.toggle("is-listening", on);
+    micBtn.setAttribute("aria-pressed", String(on));
+    micBtn.setAttribute("aria-label", on ? "음성 입력 중지" : "음성 입력 시작");
+    micBtn.title = on ? "음성 입력 중지" : "음성으로 입력";
+  };
+  const showMicStatus = (text) => {
+    micStatus.textContent = text;
+    micStatus.hidden = !text;
+  };
+  const stopSpeech = () => {
+    try {
+      speech?.stop();
+    } catch {
+      /* 이미 끝난 인식기 */
+    }
+  };
+  micBtn.addEventListener("click", () => {
+    if (micListening) {
+      stopSpeech();
+      return;
+    }
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      showMicStatus("이 브라우저는 음성 입력을 지원하지 않습니다. 아이폰 사파리·크롬 최신 버전에서 써 주세요.");
+      return;
+    }
+    const gen = state.sessionGen;
+    const view = state.roomGen;
+    try {
+      speech = new SpeechRecognition();
+    } catch {
+      showMicStatus("음성 입력을 시작하지 못했습니다. 브라우저를 새로고침한 뒤 다시 시도해 주세요.");
+      return;
+    }
+    speech.lang = "ko-KR";
+    speech.interimResults = true;
+    speech.continuous = false;
+    speech.maxAlternatives = 1;
+    // 마이크를 여는 데 시간이 걸리거나(권한 창·오디오 장치 없음) 조용히 멈추는 환경이 있어 바로 듣는 표시를 켠다.
+    setMicListening(true);
+    showMicStatus("듣는 중… 말이 끝나면 입력칸에 반영됩니다.");
+    micWatchdog = window.setTimeout(() => {
+      micWatchdog = null;
+      if (gen !== state.sessionGen || view !== state.roomGen || !micListening) return;
+      setMicListening(false);
+      stopSpeech();
+      showMicStatus("마이크를 열지 못했습니다. 마이크 권한을 허용했는지 확인하고 다시 눌러 주세요.");
+    }, 9000);
+    const baseText = textarea.value.replace(/\s+$/u, "");
+    let committed = baseText;
+    speech.onstart = () => {
+      if (gen !== state.sessionGen || view !== state.roomGen) return;
+      clearMicWatchdog();
+      setMicListening(true);
+      showMicStatus("듣는 중… 말이 끝나면 입력칸에 반영됩니다.");
+    };
+    speech.onresult = (event) => {
+      if (gen !== state.sessionGen || view !== state.roomGen) {
+        stopSpeech();
+        return;
+      }
+      let interim = "";
+      let finalText = "";
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        if (result.isFinal) finalText += result[0].transcript;
+        else interim += result[0].transcript;
+      }
+      if (finalText.trim()) committed = committed ? `${committed} ${finalText.trim()}` : finalText.trim();
+      const spoken = interim.trim();
+      const next = (spoken ? `${committed} ${spoken}` : committed).slice(0, SPACE_LIMITS.max_chars);
+      textarea.value = next;
+      syncInputState();
+    };
+    speech.onerror = (event) => {
+      if (gen !== state.sessionGen || view !== state.roomGen) return;
+      clearMicWatchdog();
+      setMicListening(false);
+      const reason = event?.error;
+      if (reason === "aborted") return;
+      if (reason === "not-allowed" || reason === "service-not-allowed") {
+        showMicStatus("마이크 권한이 거부되었습니다. 아이폰 설정 > 사파리 > 마이크에서 이 사이트를 허용해 주세요.");
+      } else if (reason === "no-speech") {
+        showMicStatus("소리가 들리지 않았습니다. 마이크 버튼을 다시 눌러 주세요.");
+      } else if (reason === "audio-capture") {
+        showMicStatus("마이크를 찾을 수 없습니다. 다른 앱이 마이크를 쓰고 있는지 확인해 주세요.");
+      } else if (reason === "network") {
+        showMicStatus("음성 인식 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+      } else {
+        showMicStatus("음성 입력을 끝내지 못했습니다. 다시 시도해 주세요.");
+      }
+    };
+    speech.onend = () => {
+      if (gen !== state.sessionGen || view !== state.roomGen) return;
+      clearMicWatchdog();
+      setMicListening(false);
+      if (micStatus.textContent === "듣는 중… 말이 끝나면 입력칸에 반영됩니다.") showMicStatus("");
+      syncInputState();
+    };
+    try {
+      speech.start();
+    } catch {
+      clearMicWatchdog();
+      setMicListening(false);
+      showMicStatus("음성 입력을 시작하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+    }
+  });
+
   /* 단독 멘션 — 이름을 눌렀을 때처럼 입력창 맨 앞에 `@이름 `을 하나만 둔다.
    * 이미 붙어 있는 주소(이 방의 비서 이름)는 새 이름으로 덮어쓴다. */
   const mentionBar = el(
@@ -2700,8 +3503,9 @@ function buildComposer({ isGuest }) {
     callChipsSlot,
     mentionBar,
     el("div", { className: "composer-row", role: "group", "aria-label": "메시지 작성" },
-      ...imagePicker.buttons, relayBtn, textarea, sendBtn),
+      ...imagePicker.buttons, relayBtn, micBtn, textarea, sendBtn),
     shortcutHint,
+    micStatus,
     imagePicker.status,
     feedback,
   );
@@ -4499,6 +5303,7 @@ function renderOwnerApp() {
     room ? buildChatTrustNotice() : null,
     stripSlot,
     statusSlot,
+    room ? buildChatTools() : null,
     msgRegion,
     room ? buildComposer({ isGuest: false }) : null,
   );

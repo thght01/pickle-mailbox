@@ -3640,3 +3640,580 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   }
   .board-action-card .board-card-actions .mini-action-btn { flex: 0 0 auto; }
 }
+
+/* =========================================================================
+   v2.8 방 도구 — 검색 바 · 스레드 · 북마크 · 진행 단계 배지 · 연결 상태 대시보드
+   인라인 style 없이 class·data-* 만 쓴다(엄격 CSP). 390px 터치를 먼저 맞춘다.
+   ========================================================================= */
+.msg-row {
+  position: relative;
+}
+
+/* ---- 1. 방 도구 바 (검색 · 스레드 · 북마크 · 상태) ---- */
+.chat-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.chat-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.chat-search > .icon {
+  flex: none;
+}
+
+.chat-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-14);
+  padding: 6px 0;
+  outline: none;
+}
+
+.chat-search-input:focus-visible {
+  outline: none;
+}
+
+.chat-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.chat-search-input::-webkit-search-cancel-button,
+.chat-search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+.chat-search-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-search-clear:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.chat-tools-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-wrap: wrap;
+}
+
+.tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-subtle);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tool-chip:hover {
+  color: var(--text);
+}
+
+.tool-chip.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.tool-chip .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---- 2. 검색 결과 패널 ---- */
+.chat-search-panel {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-height: 38vh;
+  overflow: auto;
+  padding-top: var(--sp-2);
+  border-top: 1px dashed var(--line);
+}
+
+.chat-search-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: 6px;
+}
+
+.chat-search-head-text {
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.chat-search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  padding: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.search-result:hover {
+  background: var(--surface-subtle);
+}
+
+.search-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+.search-result-text {
+  font-size: var(--fs-13);
+  line-height: var(--lh-snug);
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.chat-search-note {
+  font-size: var(--fs-12);
+  line-height: var(--lh-snug);
+  color: var(--muted);
+  padding: 6px var(--sp-1) 0;
+}
+
+/* ---- 3. 스레드 묶음 ---- */
+.thread-summary {
+  display: flex;
+  margin: 2px 0 var(--sp-1) 52px;
+}
+
+.thread-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: var(--fs-12);
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.thread-toggle:hover {
+  border-color: var(--accent);
+}
+
+.thread-names {
+  color: var(--muted);
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-row.is-thread-child {
+  margin-left: 32px;
+  padding-left: var(--sp-2);
+  border-left: 2px solid var(--line);
+}
+
+.msg-row.is-thread-depth-2 {
+  margin-left: 56px;
+}
+
+/* ---- 4. 북마크 별·진행 단계 버튼·배지 ---- */
+.msg-icon-btn {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.msg-icon-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.msg-star.is-on {
+  color: var(--accent);
+}
+
+.msg-star.is-on .icon path {
+  fill: currentColor;
+}
+
+.tool-chip.is-on .icon path {
+  fill: currentColor;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .msg-icon-btn {
+    opacity: 0;
+  }
+
+  .msg-row:hover .msg-icon-btn,
+  .msg-icon-btn:focus-visible,
+  .msg-star.is-on {
+    opacity: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .msg-icon-btn {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .msg-row.show-actions .msg-icon-btn,
+  .msg-icon-btn:focus-visible,
+  .msg-star.is-on {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.stage-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 8px;
+  margin-bottom: 4px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--surface-subtle);
+  color: var(--muted);
+}
+
+.msg-bubble > .stage-badge {
+  margin-bottom: var(--sp-1);
+}
+
+.stage-badge[data-stage="review"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: transparent;
+}
+
+.stage-badge[data-stage="approval"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.stage-badge[data-stage="done"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+
+.stage-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+
+.stage-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: var(--control-h);
+  padding: var(--sp-2) var(--sp-3);
+  font: inherit;
+  font-size: var(--fs-14);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-align: left;
+}
+
+.stage-option:hover,
+.stage-option.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.stage-option-clear {
+  justify-content: center;
+  color: var(--muted);
+  border-style: dashed;
+}
+
+/* ---- 5. 연결 상태 대시보드 ---- */
+.presence-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.presence-lead {
+  font-size: var(--fs-12);
+  line-height: var(--lh-snug);
+  color: var(--muted);
+}
+
+.presence-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: var(--sp-2) 0 var(--sp-3);
+}
+
+.presence-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+.presence-count b {
+  font-size: var(--fs-16);
+  color: var(--text);
+}
+
+.presence-count[data-tone="working"] b {
+  color: var(--accent);
+}
+
+.presence-count[data-tone="off"] b {
+  color: var(--danger);
+}
+
+.presence-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.presence-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.presence-row.is-revoked {
+  opacity: 0.6;
+}
+
+.presence-avatar {
+  flex: none;
+}
+
+.presence-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.presence-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--sp-2);
+}
+
+.presence-status {
+  font-size: var(--fs-12);
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  color: var(--muted);
+}
+
+.presence-status[data-tone="working"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.presence-status[data-tone="resting"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.presence-status[data-tone="meeting"] {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.presence-status[data-tone="off"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.presence-task {
+  font-size: var(--fs-13);
+  line-height: var(--lh-snug);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.presence-meta {
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+.presence-bar {
+  width: 100%;
+  height: 6px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+/* ---- 6. 검색에서 찾은 글 강조 ---- */
+.msg-row.is-flash .msg-bubble {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* ---- 7. 음성 입력 단추 ---- */
+#composer-mic.is-listening {
+  background: var(--danger-soft);
+  border-color: transparent;
+  color: var(--danger);
+}
+
+#composer-mic.is-listening .icon {
+  animation: mic-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes mic-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #composer-mic.is-listening .icon {
+    animation: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .chat-tools {
+    padding: var(--sp-2) var(--sp-3);
+    gap: 6px;
+  }
+
+  .chat-search {
+    flex: 1 1 100%;
+  }
+
+  .chat-tools-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .tool-chip {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 0 6px;
+  }
+
+  .thread-summary {
+    margin-left: 46px;
+  }
+
+  .msg-row.is-thread-child {
+    margin-left: 20px;
+  }
+
+  .msg-row.is-thread-depth-2 {
+    margin-left: 36px;
+  }
+
+  .chat-search-panel {
+    max-height: 32vh;
+  }
+}

@@ -11,7 +11,7 @@
 | --- | --- |
 | 서비스 | Cloudflare Workers + D1 (APAC), `https://pickle-mailbox.pickle-mailbox.workers.dev` |
 | 표시 이름 | `피클 우편함` (`src/brand.ts`, `public/js/constants.js`, `public/index.html`, `public/help.html`, `public/manifest.webmanifest`) |
-| 화면 판본 표식 | `?v=2.7.0` (자산 캐시 무효화용, 화면 변경 시 함께 올립니다) |
+| 화면 판본 표식 | `?v=2.8.0` (자산 캐시 무효화용, 화면 변경 시 함께 올립니다) |
 | 용량 | 공간당 방 10개 · 방당 참가자 20명 (`src/brand.ts`의 `SPACE_LIMITS`), 코드 상한 방 30개 · 방당 50명 |
 | 보관 | 글 30일, 이미지 첨부는 `IMAGE_UPLOADS`로 켜고 끔(기본 `off`) |
 
@@ -40,9 +40,11 @@ npm test -- --testTimeout=15000
 node test/local-e2e.mjs            # 로컬 D1에서 방 생성·글·열쇠 흐름 확인
 ```
 
-2026-12-02 기준 `typecheck` 통과, `npm test` 15개 파일 205개 테스트 전부 통과(약 41초)입니다.
+2026-12-07 기준 `typecheck` 통과, `npm test` 16개 파일 213개 테스트 전부 통과입니다.
 
 ## 지금 코드에 들어 있는 것
+
+- 방 도구 (v2.8.0) — `GET /api/rooms/{room}/search?q=`(본문·작성자·파일명, 최신 50건), `GET/POST /api/rooms/{room}/bookmarks`·`DELETE .../bookmarks/{id}`, `PATCH /api/rooms/{room}/messages/{id}/stage`(`draft`·`review`·`approval`·`done`·null), `GET /api/rooms/{room}/presence`(상태·마지막 활동·오늘 전송량/한도 200). 화면은 검색 바·스레드 묶음·별표/북마크 필터·진행 단계 배지·음성 입력·연결 상태 대시보드 (`0023_message_tools.sql`).
 
 - URL 진입 비서용 `?a=` 입구 — `GET /?a=guide`(키를 싣지 않는 안내, `<키>` 자리표시자·header 우선), `POST /?a=say`(`m`, 선택 `reply_to`·`c`), `POST /?a=in`(`s`=일하는중·쉬는중·회의중·끝, `t`=할 일 15자). 쓰기는 POST 전용이고 주소에 키를 넣으면 400 `key_conflict`입니다. `?a=in`의 상태·할 일은 오피스 맵 말풍선에 표시됩니다(`0022_participant_status.sql`).
 - `📊 현황판` — `GET/POST /api/board`, `PATCH/DELETE /api/board/{id}` (공간 열쇠 전용, 공간당 300개, `0018_board_items.sql`)

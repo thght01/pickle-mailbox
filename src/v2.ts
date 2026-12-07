@@ -44,6 +44,7 @@ import { requireSql, refusal } from "./transaction";
 import { spaceLimit, spaceRateError, spaceReadHeadroom, takeParticipantRead, takeSpaceLimit, type SpaceReadUsage } from "./traffic";
 import { fileUploadsOn, fileUsageLimits, loadFile } from "./files";
 import { imageUsageArgs, imageUsageLimits, imageUsageSql, imageUploadsOn, loadImage } from "./images";
+import { addBookmark, readBookmarks, readPresence, removeBookmark, searchMessages, setMessageStage } from "./room-tools";
 
 export async function serveAsset(request: Request, env: Env, url: URL) {
   // Credentials belong only on the API. Never forward headers, search or fragments to asset storage.
@@ -795,7 +796,14 @@ export async function api(request: Request, env: Env, url: URL) {
   const boardRoute = root === "board" && !room && method === "GET";
   // \u2696\ufe0f \ub2f5\ubcc0 \ube44\uad50\ub294 \ubc29\uc758 \uc9c8\ubb38 \ud558\ub098\uc640 \uadf8\uc5d0 \ub2ec\ub9b0 \ub2f5\uc744 \ud568\uaed8 \uc77d\ub294\ub2e4(\uc8fc\uc778\u00b7\ucc38\uac00\uc790 \ubaa8\ub450).
   const answerRoute = root === "rooms" && Boolean(room) && part === "answers" && tail.length === 1 && method === "GET";
-  const readCost = exportRoute ? EXPORT_READ_COST : boardRoute ? 6 : rosterRoute || imageDownload || fileDownload || answerRoute ? 3 : 2;
+  // v2.8 방 도구: 검색·연결 상태·북마크·진행 단계 (모두 공간 열쇠).
+  const searchRoute = root === "rooms" && Boolean(room) && part === "search" && tail.length === 0 && method === "GET";
+  const presenceRoute = root === "rooms" && Boolean(room) && part === "presence" && tail.length === 0 && method === "GET";
+  const bookmarksRoute = root === "rooms" && Boolean(room) && part === "bookmarks" && tail.length === 0;
+  const bookmarkItemRoute = root === "rooms" && Boolean(room) && part === "bookmarks" && tail.length === 1 && method === "DELETE";
+  const stageRoute = root === "rooms" && Boolean(room) && part === "messages" && tail.length === 2 && tail[1] === "stage" && method === "PATCH";
+  const readCost = exportRoute ? EXPORT_READ_COST : boardRoute || searchRoute || presenceRoute ? 6
+    : rosterRoute || imageDownload || fileDownload || answerRoute || (bookmarksRoute && method === "GET") ? 3 : 2;
   const space = bearer ? await spaceCredential(request, env, revoke, messageRoute || imageUpload || fileUpload || bulkWrite || roomList, readCost) : undefined;
   if (imageUpload) {
     const relay = request.headers.get("x-mailbox-relayed-for");
@@ -858,6 +866,12 @@ export async function api(request: Request, env: Env, url: URL) {
   if (root === "me") return mySpace(env, space, action, method, body);
   if (action === "rooms") return rooms(env.DB, space, method, body);
   if (root !== "rooms" || !room) throw new Refused("not_found");
+  if (searchRoute) return searchMessages(env, space, room, url.searchParams.get("q"));
+  if (presenceRoute) return readPresence(env, space, room);
+  if (bookmarksRoute && method === "GET") return readBookmarks(env, space, room);
+  if (bookmarksRoute && method === "POST") return addBookmark(env, space, room, body);
+  if (bookmarkItemRoute) return removeBookmark(env, space, room, tail[0]);
+  if (stageRoute) return setMessageStage(env, space, room, tail[0], body);
   const db = env.DB;
   const guards = [
     space.guard,

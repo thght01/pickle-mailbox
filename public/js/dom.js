@@ -7,8 +7,8 @@ import {
   SENSITIVE_PATTERN,
   kindMeta,
   resolveIntervalMinutes,
-} from "./constants.js?v=2.7.0";
-import { applyTheme, getThemeMode, onThemeChange } from "./theme.js?v=2.7.0";
+} from "./constants.js?v=2.8.0";
+import { applyTheme, getThemeMode, onThemeChange } from "./theme.js?v=2.8.0";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -119,6 +119,30 @@ const ICON_PATHS = {
   reply: [
     ["path", { d: "M9 14L4 9L9 4" }],
     ["path", { d: "M20 20V13C20 11.3 18.7 10 17 10H4" }],
+  ],
+  // v2.8 방 도구: 검색·북마크·진행 단계·스레드·음성
+  search: [
+    ["circle", { cx: 11, cy: 11, r: 6.5 }],
+    ["path", { d: "M16 16L20.5 20.5" }],
+  ],
+  star: [
+    ["path", { d: "M12 4.2L14.5 9.3L20.1 10.1L16 14.1L17 19.6L12 17L7 19.6L8 14.1L3.9 10.1L9.5 9.3L12 4.2Z" }],
+  ],
+  flag: [
+    ["path", { d: "M6 21V4" }],
+    ["path", { d: "M6 4.5H15.5L14 8H6" }],
+    ["path", { d: "M6 8H17L15.5 12H6" }],
+  ],
+  thread: [
+    ["path", { d: "M4 6H20" }],
+    ["path", { d: "M4 12H13" }],
+    ["path", { d: "M4 18H10" }],
+    ["path", { d: "M17 10V16H14" }],
+  ],
+  mic: [
+    ["rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }],
+    ["path", { d: "M5.5 11.5A6.5 6.5 0 0 0 18.5 11.5" }],
+    ["path", { d: "M12 18V21" }],
   ],
   copy: [
     ["rect", { x: 9, y: 9, width: 11, height: 11, rx: 2 }],

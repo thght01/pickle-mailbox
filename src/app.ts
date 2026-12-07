@@ -466,6 +466,7 @@ interface Message {
   body: string;
   created_at: number;
   reply_to: number | null;
+  stage?: string | null;
   image?: { mime: string; bytes: number; width: number; height: number };
 }
 
@@ -522,7 +523,7 @@ export async function readWithTicket(
       " COALESCE(a.kind,p.kind) AS sender_kind,COALESCE(a.ai_type,p.ai_type) AS ai_type," +
       " (m.question_route IS NOT NULL OR m.reply_to IS NOT NULL OR" +
       " EXISTS(SELECT 1 FROM question_targets t WHERE t.question_id=m.id)) AS question_related," +
-      " m.participant_id,m.relayed_for,m.body,m.created_at,m.reply_to," + IMAGE_SUMMARY_SQL + "," + FILE_SUMMARY_SQL + " FROM scanned_range" +
+      " m.participant_id,m.relayed_for,m.body,m.created_at,m.reply_to,m.stage," + IMAGE_SUMMARY_SQL + "," + FILE_SUMMARY_SQL + " FROM scanned_range" +
       " LEFT JOIN retained h ON 1 LEFT JOIN messages m ON m.id=h.id" +
       " LEFT JOIN message_images i ON i.message_id=m.id LEFT JOIN message_files f ON f.message_id=m.id" +
       " LEFT JOIN participants p ON p.id=m.participant_id LEFT JOIN participants a ON a.id=m.relayed_for" +
