@@ -44,7 +44,7 @@ import { requireSql, refusal } from "./transaction";
 import { spaceLimit, spaceRateError, spaceReadHeadroom, takeParticipantRead, takeSpaceLimit, type SpaceReadUsage } from "./traffic";
 import { fileUploadsOn, fileUsageLimits, loadFile } from "./files";
 import { imageUsageArgs, imageUsageLimits, imageUsageSql, imageUploadsOn, loadImage } from "./images";
-import { addBookmark, readBookmarks, readPresence, removeBookmark, searchMessages, setMessageStage } from "./room-tools";
+import { addBookmark, readBookmarks, readPresence, removeBookmark, searchMessages, setMessageStage, type RoomToolsSpace } from "./room-tools";
 
 export async function serveAsset(request: Request, env: Env, url: URL) {
   // Credentials belong only on the API. Never forward headers, search or fragments to asset storage.
@@ -171,6 +171,27 @@ function guestRoomGuard(db: D1Database, who: Participant) {
       " WHERE p.id=? AND p.room_id=? AND p.key_hash=? AND p.key_epoch=? AND p.revoked=0 AND s.status='active')" +
       " AND " + EPOCH_NOT_LOWERED,
     who.id, who.room_id, who.key_hash, who.key_epoch, who.key_epoch);
+}
+
+/** 사람 참가자 열쇠로 들어온 방 도구 요청: 그 방의 공간 가드와 (쓰기일 때) 공간 쓰기 예산을 함께 묶는다. */
+async function participantToolsSpace(
+  request: Request, env: Env, room: string, method: string, readCost: number,
+): Promise<RoomToolsSpace> {
+  const who = await authenticate(env, request, room, request.headers.get("x-mailbox-key"), "read", false, readCost);
+  if (!who.space_id || who.kind !== "human") throw new Refused("forbidden");
+  const extra: D1PreparedStatement[] = [];
+  if (method !== "GET" && method !== "HEAD") {
+    const scope = spaceLimit(env.DB, who.space_id, nowSeconds(), Boolean(who.space_guard), 32, STOP_MUTATIONS,
+      spaceDailyWriteLimit(env.SPACE_DAILY_WRITE_LIMIT));
+    extra.push(...scope.guards, ...scope.updates);
+  }
+  return {
+    id: who.space_id,
+    guard: guestRoomGuard(env.DB, who),
+    retentionDays: who.retention_days,
+    retentionRev: who.retention_rev,
+    extra,
+  };
 }
 
 function roomExport(
@@ -853,6 +874,16 @@ export async function api(request: Request, env: Env, url: URL) {
     ).bind(room)]);
     return json({ participants: roster.results });
   }
+  // v2.8 방 도구는 공간 열쇠와 사람 참가자 열쇠(그 방) 모두 받는다. 비서 열쇠는 MCP를 쓴다.
+  if (searchRoute || presenceRoute || bookmarksRoute || bookmarkItemRoute || stageRoute) {
+    const tools = space ?? (await participantToolsSpace(request, env, room, method, readCost));
+    if (searchRoute) return searchMessages(env, tools, room, url.searchParams.get("q"));
+    if (presenceRoute) return readPresence(env, tools, room);
+    if (bookmarksRoute && method === "GET") return readBookmarks(env, tools, room);
+    if (bookmarksRoute && method === "POST") return addBookmark(env, tools, room, body);
+    if (bookmarkItemRoute) return removeBookmark(env, tools, room, tail[0]);
+    if (stageRoute) return setMessageStage(env, tools, room, tail[0], body);
+  }
   if (!space) throw new Refused(memberKey ? "forbidden" : "unauthorized");
   // \ud604\ud669\ud310\uc740 \uacf5\uac04 \uc8fc\uc778\uc758 \uc5f4\uc1e0 \ud558\ub098\ub85c\ub9cc \uc77d\uace0 \uc4f4\ub2e4(\ube44\uc11c\u00b7\ucd08\ub300 \uc190\ub2d8 \uc5f4\uc1e0 \uc81c\uc678).
   if (chooseRoute) return chooseMessage(env, space, room, tail[0], body);
@@ -866,12 +897,6 @@ export async function api(request: Request, env: Env, url: URL) {
   if (root === "me") return mySpace(env, space, action, method, body);
   if (action === "rooms") return rooms(env.DB, space, method, body);
   if (root !== "rooms" || !room) throw new Refused("not_found");
-  if (searchRoute) return searchMessages(env, space, room, url.searchParams.get("q"));
-  if (presenceRoute) return readPresence(env, space, room);
-  if (bookmarksRoute && method === "GET") return readBookmarks(env, space, room);
-  if (bookmarksRoute && method === "POST") return addBookmark(env, space, room, body);
-  if (bookmarkItemRoute) return removeBookmark(env, space, room, tail[0]);
-  if (stageRoute) return setMessageStage(env, space, room, tail[0], body);
   const db = env.DB;
   const guards = [
     space.guard,

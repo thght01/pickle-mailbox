@@ -217,3 +217,36 @@ describe("연결 상태 대시보드", () => {
     await denied(call(`/api/rooms/${enc(roomId)}/presence`, "GET", bot.key as string), 403, "forbidden");
   });
 });
+
+describe("초대받은 사람(참가자 열쇠) 방 도구", () => {
+  it("사람 참가자는 자기 방에서 검색·북마크·단계·상태를 쓸 수 있다", async () => {
+    const { key, roomId, botPost } = await seed();
+    const human = await ok(call(`/api/rooms/${roomId}/participants`, "POST", key,
+      { name: "회장님", kind: "human" }));
+
+    const found = await ok(call(`/api/rooms/${enc(roomId)}/search?q=${enc("검수")}`, "GET", human.key as string));
+    expect(found.count).toBe(1);
+
+    const added = await ok(call(`/api/rooms/${enc(roomId)}/bookmarks`, "POST", human.key as string, { message_id: botPost.id }));
+    expect(added.bookmarked).toBe(true);
+    const list = await ok(call(`/api/rooms/${enc(roomId)}/bookmarks`, "GET", human.key as string));
+    expect(list.count).toBe(1);
+
+    const staged = await ok(call(`/api/rooms/${enc(roomId)}/messages/${botPost.id}/stage`, "PATCH", human.key as string, { stage: "approval" }));
+    expect(staged.stage).toBe("approval");
+
+    const presence = await ok(call(`/api/rooms/${enc(roomId)}/presence`, "GET", human.key as string));
+    expect(presence.participants?.some((p) => p.name === "뮤즈")).toBe(true);
+  });
+
+  it("비서 열쇠와 다른 방 참가자는 거절한다", async () => {
+    const { key, roomId, bot, botPost } = await seed();
+    const other = await room(key, "다른 방");
+    const outsider = await ok(call(`/api/rooms/${other.room_id}/participants`, "POST", key,
+      { name: "바깥사람", kind: "human" }));
+
+    await denied(call(`/api/rooms/${enc(roomId)}/presence`, "GET", bot.key as string), 403, "forbidden");
+    await denied(call(`/api/rooms/${enc(roomId)}/search?q=${enc("검수")}`, "GET", outsider.key as string), 403, "forbidden");
+    await denied(call(`/api/rooms/${enc(roomId)}/bookmarks`, "POST", outsider.key as string, { message_id: botPost.id }), 403, "forbidden");
+  });
+});

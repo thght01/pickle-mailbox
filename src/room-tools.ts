@@ -12,6 +12,8 @@ export type RoomToolsSpace = {
   guard: D1PreparedStatement;
   retentionDays: number | null;
   retentionRev: number;
+  /** 참가자(사람) 열쇠로 들어온 쓰기에서 함께 실행할 공간 예산 가드·차감 문장. */
+  extra?: D1PreparedStatement[];
 };
 
 export const MESSAGE_STAGES = ["draft", "review", "approval", "done"] as const;
@@ -37,6 +39,7 @@ function roomGuards(db: D1Database, space: RoomToolsSpace, room: string): D1Prep
     space.guard,
     requireSql(db, "not_found", "EXISTS(SELECT 1 FROM rooms WHERE id=? AND owner_id=?)", room, space.id),
     retentionGuard(db, space.id, space.retentionDays, space.retentionRev),
+    ...(space.extra ?? []),
   ];
 }
 

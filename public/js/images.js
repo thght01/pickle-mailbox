@@ -1,6 +1,6 @@
-import { apiRequest } from "./api.js?v=2.8.0";
-import { clearNode, el, icon } from "./dom.js?v=2.8.0";
-import { errorMessage } from "./constants.js?v=2.8.0";
+import { apiRequest } from "./api.js?v=2.8.1";
+import { clearNode, el, icon } from "./dom.js?v=2.8.1";
+import { errorMessage } from "./constants.js?v=2.8.1";
 
 const ACCEPT = "image/png,image/jpeg,image/webp";
 const DEFAULT_IMAGE_BYTES = 48_000;

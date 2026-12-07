@@ -1,7 +1,7 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.0";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.0";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.1";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.1";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.8.0";
+} from "./constants.js?v=2.8.1";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -36,7 +36,7 @@ import {
   isLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.8.0";
+} from "./dom.js?v=2.8.1";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -50,7 +50,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.8.0";
+} from "./keystore.js?v=2.8.1";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -64,9 +64,9 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.8.0&history=2&maintenance=1&board=16";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.0";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.0";
+} from "./sheets.js?v=2.8.1&history=2&maintenance=1&board=16";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.1";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.1";
 import {
   OFFICE_BG_URL,
   OFFICE_FOCUS_X,
@@ -80,10 +80,10 @@ import {
   officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
-} from "./office-seats.js?v=2.8.0&board=18";
-import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.0";
-import { initTheme } from "./theme.js?v=2.8.0";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.0";
+} from "./office-seats.js?v=2.8.1&board=18";
+import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.1";
+import { initTheme } from "./theme.js?v=2.8.1";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.1";
 
 initTheme();
 applyChatPreferences();
@@ -1144,8 +1144,8 @@ async function pollCurrentRoom(initial = false, refreshOverview = false) {
       : Promise.resolve(null);
     const roomsPromise = loadOverview && !isGuest ? apiRequest("/api/rooms", { spaceKey }) : Promise.resolve(null);
     // 방을 열 때 한 번만 북마크 목록을 받아 별 표시에 쓴다(공간 열쇠 전용).
-    const bookmarksPromise = !isGuest && opening
-      ? apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/bookmarks`, { spaceKey }).catch(() => null)
+    const bookmarksPromise = opening
+      ? apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/bookmarks`, { spaceKey, participantKey }).catch(() => null)
       : Promise.resolve(null);
 
     const [msgData, partData, roomsData, bookmarksData] = await Promise.all([
@@ -1671,6 +1671,16 @@ function messageStageLabel(stage) {
   return stage && Object.hasOwn(MESSAGE_STAGE_LABELS, stage) ? MESSAGE_STAGE_LABELS[stage] : null;
 }
 
+/** 방 도구가 말하는 방과 열쇠 — 방장 앱은 공간 열쇠, 초대 화면은 참가자 열쇠. */
+function toolsRoomId() {
+  return state.route === "guest" ? state.guestRoomId : state.currentRoomId;
+}
+
+function toolsAuth() {
+  const roomId = toolsRoomId();
+  return state.route === "guest" ? { participantKey: getRoomKey(roomId) } : { spaceKey: getSpaceKey() };
+}
+
 function refreshTimeline() {
   const box = document.getElementById("messages-scroll-box");
   if (box) renderMessagesTimeline(box);
@@ -1695,16 +1705,17 @@ function clearSearch() {
 }
 
 async function runSearch(query) {
-  const roomId = state.currentRoomId;
-  if (!roomId || state.route === "guest") return;
+  const roomId = toolsRoomId();
+  if (!roomId) return;
   const sGen = state.sessionGen;
   const rGen = state.roomGen;
+  const isGuest = state.route === "guest";
   state.searchState = "loading";
   chatToolsSync?.();
   try {
     const data = await apiRequest(
       `/api/rooms/${encodeURIComponent(roomId)}/search?q=${encodeURIComponent(query)}`,
-      { spaceKey: getSpaceKey() },
+      toolsAuth(),
     );
     if (sGen !== state.sessionGen || rGen !== state.roomGen) return;
     state.searchResults = Array.isArray(data?.messages) ? data.messages : [];
@@ -1714,7 +1725,7 @@ async function runSearch(query) {
   } catch (err) {
     if (sGen !== state.sessionGen || rGen !== state.roomGen) return;
     if (isAuthRefusal(err)) {
-      handleDefinitiveAuthRefusal(err, false);
+      handleDefinitiveAuthRefusal(err, isGuest);
       return;
     }
     state.searchState = "error";
@@ -1920,13 +1931,13 @@ function buildChatTools() {
 
 /** 북마크 토글 — 별표를 먼저 바꾸고 서버에 저장한다. */
 async function toggleBookmark(message) {
-  if (state.route === "guest") return;
-  const roomId = state.currentRoomId;
+  const roomId = toolsRoomId();
   const id = Number(message.id);
   if (!roomId || !Number.isSafeInteger(id)) return;
   const roomGen = state.roomGen;
+  const isGuest = state.route === "guest";
   const had = state.bookmarks.has(id);
-  const auth = { spaceKey: getSpaceKey() };
+  const auth = toolsAuth();
   try {
     if (had) {
       await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/bookmarks/${id}`, { method: "DELETE", ...auth });
@@ -1944,7 +1955,7 @@ async function toggleBookmark(message) {
   } catch (err) {
     if (roomGen !== state.roomGen) return;
     if (isAuthRefusal(err)) {
-      handleDefinitiveAuthRefusal(err, false);
+      handleDefinitiveAuthRefusal(err, isGuest);
       return;
     }
     if (had && err?.code === "not_found") {
@@ -1959,14 +1970,15 @@ async function toggleBookmark(message) {
 
 /** 진행 단계 저장 — 배지가 바로 바뀌도록 state.messages 안의 글도 함께 고친다. */
 async function saveMessageStage(message, stage) {
-  const roomId = state.currentRoomId;
+  const roomId = toolsRoomId();
   const id = Number(message.id);
   if (!roomId || !Number.isSafeInteger(id)) return false;
   const roomGen = state.roomGen;
+  const isGuest = state.route === "guest";
   try {
     const result = await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/messages/${id}/stage`, {
       method: "PATCH",
-      spaceKey: getSpaceKey(),
+      ...toolsAuth(),
       body: { stage: stage ?? null },
     });
     if (roomGen !== state.roomGen) return false;
@@ -1981,7 +1993,7 @@ async function saveMessageStage(message, stage) {
   } catch (err) {
     if (roomGen !== state.roomGen) return false;
     if (isAuthRefusal(err)) {
-      handleDefinitiveAuthRefusal(err, false);
+      handleDefinitiveAuthRefusal(err, isGuest);
       return false;
     }
     state.statusBanner = { kind: "warn", text: errorMessage(err) };
@@ -2044,8 +2056,9 @@ function openStageSheet(message, trigger) {
 
 /** 연결 상태 대시보드 — 참가자별 지금 상태·마지막 활동·오늘 전송량(한도 200). */
 async function openPresenceSheet(trigger) {
-  const roomId = state.currentRoomId;
+  const roomId = toolsRoomId();
   if (!roomId) return;
+  const isGuest = state.route === "guest";
   const sGen = state.sessionGen;
   const rGen = state.roomGen;
   sheets.openSheet({
@@ -2074,9 +2087,7 @@ async function openPresenceSheet(trigger) {
         note.hidden = false;
         note.textContent = "불러오는 중…";
         try {
-          const data = await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/presence`, {
-            spaceKey: getSpaceKey(),
-          });
+          const data = await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/presence`, toolsAuth());
           if (sGen !== state.sessionGen || rGen !== state.roomGen) return;
           note.hidden = true;
           renderPresence(summary, list, data);
@@ -2084,7 +2095,7 @@ async function openPresenceSheet(trigger) {
           if (sGen !== state.sessionGen || rGen !== state.roomGen) return;
           if (isAuthRefusal(err)) {
             sheets.closeSheet();
-            handleDefinitiveAuthRefusal(err, false);
+            handleDefinitiveAuthRefusal(err, isGuest);
             return;
           }
           note.textContent = errorMessage(err);
@@ -2537,9 +2548,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
     );
     // 북마크(별표)와 진행 단계 — 주인 화면에서만. 터치에서는 말풍선을 누르면 함께 펼쳐진다.
     const starred = state.bookmarks.has(Number(m.id));
-    const starBtn = isGuest
-      ? null
-      : el(
+    const starBtn = el(
           "button",
           {
             type: "button",
@@ -2551,10 +2560,9 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
           },
           icon("star", "icon-sm"),
         );
+    // 초대받은 사람(사람 참가자)도 자기 방에서 같은 도구를 쓴다.
     const stageNow = messageStageLabel(m.stage);
-    const stageBtn = isGuest
-      ? null
-      : el(
+    const stageBtn = el(
           "button",
           {
             type: "button",
@@ -2566,20 +2574,18 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
           icon("flag", "icon-sm"),
         );
     const stageBadge = stageNow
-      ? isGuest
-        ? el("span", { className: "stage-badge", dataset: { stage: m.stage }, text: stageNow })
-        : el(
-            "button",
-            {
-              type: "button",
-              className: "stage-badge",
-              dataset: { stage: m.stage },
-              title: "진행 단계 바꾸기",
-              "aria-label": `진행 단계 ${stageNow} · 바꾸기`,
-              onClick: (e) => openStageSheet(m, e.currentTarget),
-            },
-            stageNow,
-          )
+      ? el(
+          "button",
+          {
+            type: "button",
+            className: "stage-badge",
+            dataset: { stage: m.stage },
+            title: "진행 단계 바꾸기",
+            "aria-label": `진행 단계 ${stageNow} · 바꾸기`,
+            onClick: (e) => openStageSheet(m, e.currentTarget),
+          },
+          stageNow,
+        )
       : null;
     // 이름과 같은 종류 칩("부이 [부이]")은 중복이라 생략한다.
     const sameLabel = kMeta.label.replace(/\s+/g, "").toLowerCase() === String(displaySender).replace(/\s+/g, "").toLowerCase();
@@ -5548,7 +5554,7 @@ function renderGuestRoomApp() {
     buildChatTrustNotice(),
     stripSlot,
     statusSlot,
-    el("main", { id: "main-focus", tabindex: "-1", className: "chat-pane" }, msgRegion),
+    el("main", { id: "main-focus", tabindex: "-1", className: "chat-pane" }, buildChatTools(), msgRegion),
     buildComposer({ isGuest: true }),
   );
 
