@@ -178,7 +178,8 @@ async function participantToolsSpace(
   request: Request, env: Env, room: string, method: string, readCost: number,
 ): Promise<RoomToolsSpace> {
   const who = await authenticate(env, request, room, request.headers.get("x-mailbox-key"), "read", false, readCost);
-  if (!who.space_id || who.kind !== "human") throw new Refused("forbidden");
+  // 그 방의 살아 있는 참가자 열쇠면 된다(사람·비서 모두). 새로 얻는 정보는 없고, 이미 읽고 쓸 수 있는 방 안의 도구다.
+  if (!who.space_id) throw new Refused("forbidden");
   const extra: D1PreparedStatement[] = [];
   if (method !== "GET" && method !== "HEAD") {
     const scope = spaceLimit(env.DB, who.space_id, nowSeconds(), Boolean(who.space_guard), 32, STOP_MUTATIONS,

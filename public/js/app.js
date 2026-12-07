@@ -1,7 +1,7 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.1";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.1";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.2";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.2";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.8.1";
+} from "./constants.js?v=2.8.2";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -36,7 +36,7 @@ import {
   isLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.8.1";
+} from "./dom.js?v=2.8.2";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -50,7 +50,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.8.1";
+} from "./keystore.js?v=2.8.2";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -64,9 +64,9 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.8.1&history=2&maintenance=1&board=16";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.1";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.1";
+} from "./sheets.js?v=2.8.2&history=2&maintenance=1&board=16";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.2";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.2";
 import {
   OFFICE_BG_URL,
   OFFICE_FOCUS_X,
@@ -80,10 +80,10 @@ import {
   officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
-} from "./office-seats.js?v=2.8.1&board=18";
-import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.1";
-import { initTheme } from "./theme.js?v=2.8.1";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.1";
+} from "./office-seats.js?v=2.8.2&board=18";
+import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.2";
+import { initTheme } from "./theme.js?v=2.8.2";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.2";
 
 initTheme();
 applyChatPreferences();

@@ -124,16 +124,18 @@ describe("방 검색", () => {
     expect(byFile.messages?.[0]?.filename).toBe("배포체크리스트.pdf");
   });
 
-  it("다른 방의 글은 찾지 않고, 빈 검색어·너무 긴 검색어·참가자 열쇠는 거절한다", async () => {
-    const { key, roomId, bot } = await seed();
+  it("다른 방의 글은 찾지 않고, 빈 검색어·너무 긴 검색어·다른 방 열쇠는 거절한다", async () => {
+    const { key, roomId } = await seed();
     const other = await room(key, "다른 방");
     await ok(post(other.room_id as string, key, { text: "다른 방의 비밀 메모" }));
+    const outsider = await ok(call(`/api/rooms/${other.room_id}/participants`, "POST", key,
+      { name: "바깥사람", kind: "assistant", ai_type: "muse" }));
 
     const miss = await ok(call(`/api/rooms/${enc(roomId)}/search?q=${enc("비밀 메모")}`, "GET", key));
     expect(miss.count).toBe(0);
     await denied(call(`/api/rooms/${enc(roomId)}/search?q=`, "GET", key), 400, "invalid");
     await denied(call(`/api/rooms/${enc(roomId)}/search?q=${enc("가".repeat(61))}`, "GET", key), 400, "invalid");
-    await denied(call(`/api/rooms/${enc(roomId)}/search?q=${enc("검수")}`, "GET", bot.key as string), 403, "forbidden");
+    await denied(call(`/api/rooms/${enc(roomId)}/search?q=${enc("검수")}`, "GET", outsider.key as string), 403, "forbidden");
   });
 
   it("LIKE 기호(%, _)는 글자 그대로 찾는다", async () => {
@@ -163,13 +165,15 @@ describe("북마크", () => {
     await denied(call(`/api/rooms/${enc(roomId)}/bookmarks/${ownerPost.id}`, "DELETE", key), 404, "not_found");
   });
 
-  it("다른 방 글·없는 글은 not_found이고 참가자 열쇠는 쓸 수 없다", async () => {
-    const { key, roomId, bot } = await seed();
+  it("다른 방 글·없는 글은 not_found이고 다른 방 열쇠는 쓸 수 없다", async () => {
+    const { key, roomId } = await seed();
     const other = await room(key, "다른 방");
     const foreign = await ok(post(other.room_id as string, key, { text: "남의 방 글" }));
+    const outsider = await ok(call(`/api/rooms/${other.room_id}/participants`, "POST", key,
+      { name: "바깥사람", kind: "assistant", ai_type: "muse" }));
     await denied(call(`/api/rooms/${enc(roomId)}/bookmarks`, "POST", key, { message_id: foreign.id }), 404, "not_found");
     await denied(call(`/api/rooms/${enc(roomId)}/bookmarks`, "POST", key, { message_id: 999999 }), 404, "not_found");
-    await denied(call(`/api/rooms/${enc(roomId)}/bookmarks`, "POST", bot.key as string, { message_id: foreign.id }), 403, "forbidden");
+    await denied(call(`/api/rooms/${enc(roomId)}/bookmarks`, "POST", outsider.key as string, { message_id: foreign.id }), 403, "forbidden");
   });
 });
 
@@ -214,7 +218,6 @@ describe("연결 상태 대시보드", () => {
     const row = data.participants?.find((p) => p.participant_id === bot.participant_id);
     expect(row).toMatchObject({ name: "뮤즈", status: "working", sent_today: 7, posts_today: 1 });
     expect(data.participants?.some((p) => p.name === "공간 주인")).toBe(false);
-    await denied(call(`/api/rooms/${enc(roomId)}/presence`, "GET", bot.key as string), 403, "forbidden");
   });
 });
 
@@ -239,13 +242,14 @@ describe("초대받은 사람(참가자 열쇠) 방 도구", () => {
     expect(presence.participants?.some((p) => p.name === "뮤즈")).toBe(true);
   });
 
-  it("비서 열쇠와 다른 방 참가자는 거절한다", async () => {
+  it("비서 열쇠도 자기 방 도구를 쓰고, 다른 방 참가자는 거절한다", async () => {
     const { key, roomId, bot, botPost } = await seed();
     const other = await room(key, "다른 방");
     const outsider = await ok(call(`/api/rooms/${other.room_id}/participants`, "POST", key,
       { name: "바깥사람", kind: "human" }));
 
-    await denied(call(`/api/rooms/${enc(roomId)}/presence`, "GET", bot.key as string), 403, "forbidden");
+    const botPresence = await ok(call(`/api/rooms/${enc(roomId)}/presence`, "GET", bot.key as string));
+    expect(botPresence.participants?.some((p) => p.name === "뮤즈")).toBe(true);
     await denied(call(`/api/rooms/${enc(roomId)}/search?q=${enc("검수")}`, "GET", outsider.key as string), 403, "forbidden");
     await denied(call(`/api/rooms/${enc(roomId)}/bookmarks`, "POST", outsider.key as string, { message_id: botPost.id }), 403, "forbidden");
   });
