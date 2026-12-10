@@ -1,9 +1,9 @@
-// 대화창 마감 개선(v2.8.4): 긴 글 4줄+'더보기', 최신 글 단추가 글자를 가리지 않음, 숫자 표는 가로 스크롤.
+// 대화창 마감 개선(v2.8.4): 긴 글 5줄+'펼치기', 최신 글 단추가 글자를 가리지 않음, 숫자 표는 가로 스크롤.
 // 표 해석·접힘 기준은 DOM을 모르는 message-tables.js라서 여기서 그대로 돌려 본다.
 // CSS 문구는 Workers 테스트 풀에서 글로 읽히지 않으므로(mobile-chat-layout.test.ts와 같은 이유)
 // 390px 라이트/다크·320px·데스크톱 스크린샷으로 확인한다.
 import { expect, it } from "vitest";
-import { MESSAGE_CLAMP_LINES, findTables, isLongMessage, isNumericCell, splitMessageBlocks } from "../public/js/message-tables.js";
+import { findTables, isNumericCell, splitMessageBlocks } from "../public/js/message-tables.js";
 import app from "../public/js/app.js?raw";
 import dom from "../public/js/dom.js?raw";
 
@@ -43,22 +43,13 @@ it("숫자 칸만 오른쪽 정렬 대상으로 본다", () => {
   expect(isNumericCell("반영")).toBe(false);
 });
 
-it("4줄을 넘길 만한 글만 접힘 후보로 삼는다(실제 4줄 여부는 그린 뒤 다시 잰다)", () => {
-  expect(MESSAGE_CLAMP_LINES).toBe(4);
-  expect(isLongMessage("한 줄")).toBe(false);
-  expect(isLongMessage("한 줄\n두 줄\n세 줄")).toBe(false);
-  expect(isLongMessage("한 줄\n두 줄\n세 줄\n네 줄")).toBe(true);
-  expect(isLongMessage("가".repeat(70))).toBe(false);
-  expect(isLongMessage("가".repeat(71))).toBe(true);
-});
-
-it("긴 글은 '더보기'로 펼치고 '접기'로 다시 접는다", () => {
+it("긴 글은 '펼치기'로 펼치고 '접기'로 다시 접는다", () => {
   expect(app).toContain("dataset: { msgMore: String(m.id) }");
-  expect(app).toContain('btn.textContent = willExpand ? "접기" : "더보기";');
+  expect(app).toContain('btn.textContent = willExpand ? "접기" : "펼치기";');
   expect(app).toContain('btn.setAttribute("aria-expanded", String(willExpand));');
-  // 접힘은 4줄 높이로 자른다.
+  // 접힘은 5줄 높이로 자른다.
   expect(dom).toContain('className: "msg-table-wrap"');
-  expect(app).toContain("const overflowing = body.scrollHeight - body.clientHeight > 2;");
+  expect(app).toContain("const measurements = bodies.map((body) => body.scrollHeight > body.clientHeight);");
   expect(app).toContain('if (!overflowing) body.dataset.clampFit = "1";');
   // 검색으로 찾아간 글은 접힌 채 두지 않는다.
   expect(app).toContain('const moreBtn = node.querySelector("[data-msg-more]");');

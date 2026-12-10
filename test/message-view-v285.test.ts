@@ -79,7 +79,7 @@ it("방 도구 줄에 보기 전환 단추가 있고, 누르면 표식만 바꿔
   expect(app).toContain("applyMessageView(state.messageView);");
   expect(app).toContain('dataset: { messageViewToggle: "true" }');
   expect(app).toContain("setMessageView(toggleMessageView(state.messageView));");
-  // 보기를 바꾼 뒤 좁아진 폭에서 4줄 '더보기'가 달라질 수 있으니 다시 잰다.
+  // 보기를 바꾼 뒤 좁아진 폭에서 5줄 '펼치기'가 달라질 수 있으니 다시 잰다.
   expect(app).toContain('scheduleClampMeasure(document.getElementById("messages-scroll-box"));');
   // 라벨은 스레드 단추와 같은 방식(보기 이름 + 켜짐 표시).
   expect(app).toContain('text: bubbleView ? "말풍선 보는 중" : "말풍선 보기"');
@@ -87,10 +87,10 @@ it("방 도구 줄에 보기 전환 단추가 있고, 누르면 표식만 바꿔
   expect(dom).toContain("chatBubble:");
 });
 
-it("말풍선 보기에도 4줄 더보기·표 가로 스크롤·답글 인용·답변 상태가 그대로 붙는다", () => {
-  // 말풍선 안에서도 같은 본문 그리기(buildSafeMessageNodes)와 4줄 접힘을 쓴다.
+it("말풍선 보기에도 5줄 펼치기·표 가로 스크롤·답글 인용·답변 상태가 그대로 붙는다", () => {
+  // 말풍선 안에서도 같은 본문 그리기(buildSafeMessageNodes)와 5줄 접힘을 쓴다.
   expect(app).toContain("const bodyNode = buildSafeMessageNodes(m.text);");
-  expect(app).toContain('if (longMsg && !expandedBefore) bodyNode.classList.add("is-clamped");');
+  expect(app).toContain('if (hasBody && !expandedBefore) bodyNode.classList.add("is-clamped");');
   expect(app).toContain("m.choices ? buildChoiceButtons(m, { room, isGuest, auth, isCurrent, scrollBox }) : null,");
   expect(app).toContain("buildQuestionStatus(m, isGuest),");
 });
