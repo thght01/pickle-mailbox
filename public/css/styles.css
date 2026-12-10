@@ -1126,27 +1126,34 @@ label {
   min-height: 0;
 }
 
-/* 최신 글로 내려가기 ↓ — 맨 아래에서 120px 넘게 떨어졌을 때만 보인다. */
-.jump-latest {
-  position: absolute;
-  right: max(var(--sp-4), calc((100% - var(--measure)) / 2));
-  bottom: var(--sp-3);
-  z-index: 5;
-  width: 44px;
-  height: 44px;
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-float);
-  cursor: pointer;
+/* 최신 글로 내려가기 ↓ — 대화 글 위에 띄우지 않고, 대화 상자 아래 빈 줄에 들어가 화면 높이만 차지한다
+ *  (예전에는 글자 위에 겹쳐 마지막 줄을 가렸다). 맨 아래에서 120px 넘게 떨어졌을 때만 보인다. */
+.jump-latest-row {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px max(var(--sp-4), calc((100% - var(--measure)) / 2)) var(--sp-2);
 }
 
-.jump-latest[hidden] {
+.jump-latest-row[hidden] {
   display: none;
+}
+
+.jump-latest {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  box-shadow: var(--shadow-float);
+  cursor: pointer;
 }
 
 .jump-latest:hover {
@@ -1154,7 +1161,7 @@ label {
 }
 
 .jump-latest:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .jump-latest:focus-visible {
@@ -1163,8 +1170,8 @@ label {
 }
 
 .jump-latest .icon {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
 }
 
 .date-divider {
@@ -1311,11 +1318,82 @@ label {
   overflow-wrap: anywhere;
 }
 
+/* 긴 글은 4줄만 보이고 '더보기'로 펼친다. 줄 수 대신 높이로 자르므로 코드·표도 같은 규칙을 따른다.
+ *  아래 한 줄은 글자 자체를 흐리게 해서, 말풍선 색이 사람마다 달라도 경계가 자연스럽다. */
 .msg-body.is-clamped {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 8;
+  max-height: calc(4 * 1.6em);
   overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.7em), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.7em), transparent 100%);
+}
+
+/* 폭이 넓어 4줄 안에 다 들어가는 글은 자르지 않는다(그때는 '더보기'도 숨긴다). */
+.msg-body.is-clamped[data-clamp-fit="1"] {
+  max-height: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.msg-more-btn {
+  font-weight: 600;
+}
+
+/* 숫자 표: 칸을 접지 않고 가로로 넘겨 본다(고정폭 숫자 정렬). */
+.msg-table-wrap {
+  max-width: 100%;
+  margin: var(--sp-2) 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+
+.msg-table-wrap:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.msg-table {
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+  line-height: var(--lh-snug);
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-table th,
+.msg-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+/* 첫 열을 붙여 두면 좌우로 넘길 때 그 아래 숫자가 가려져 값이 잘린 것처럼 보인다(1,284 → 284).
+ * 표는 값이 틀리지 않게 읽히는 게 먼저라, 첫 열은 붙이지 않고 그대로 함께 넘어가게 둔다. */
+
+.msg-table thead th:first-child {
+  background: var(--surface-subtle);
+}
+
+.msg-table th {
+  background: var(--surface-subtle);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.msg-table .is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .msg-code {
@@ -1336,6 +1414,10 @@ label {
   gap: var(--sp-1);
   align-items: center;
   margin: 2px var(--sp-1) 0;
+}
+
+.msg-footer-actions[hidden] {
+  display: none;
 }
 
 /* 답장: 마우스 올림, 키보드 초점, 터치 선택에 맞춰 표시한다. */

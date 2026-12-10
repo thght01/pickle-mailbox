@@ -7,8 +7,9 @@ import {
   SENSITIVE_PATTERN,
   kindMeta,
   resolveIntervalMinutes,
-} from "./constants.js?v=2.8.2";
-import { applyTheme, getThemeMode, onThemeChange } from "./theme.js?v=2.8.2";
+} from "./constants.js?v=2.8.4";
+import { isNumericCell, splitMessageBlocks } from "./message-tables.js?v=2.8.4";
+import { applyTheme, getThemeMode, onThemeChange } from "./theme.js?v=2.8.4";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -620,11 +621,57 @@ export function filterFreshMessages(messages, now = nowSeconds(), retentionDays 
   return messages.filter((m) => Number.isFinite(m?.created_at) && m.created_at > cutoff);
 }
 
-/** 긴 글 접힘 기준: 8줄 초과 또는 360자 초과 */
-export function isLongMessage(text) {
-  if (typeof text !== "string") return false;
-  const lines = text.split("\n").length;
-  return lines > 8 || [...text].length > 360;
+export { MESSAGE_CLAMP_LINES, isLongMessage } from "./message-tables.js?v=2.8.4";
+
+/** 마크다운 파이프 표 하나를 가로 스크롤 상자에 담아 만든다. 좁은 폰에서도 칸이 찌그러지지 않는다. */
+function buildMessageTable(headerCells, rows) {
+  const wrap = el("div", {
+    className: "msg-table-wrap",
+    tabindex: "0",
+    role: "group",
+    "aria-label": "표 · 좌우로 넘겨 보기",
+  });
+  const table = el("table", { className: "msg-table" });
+  const headRow = el("tr");
+  for (const value of headerCells) {
+    headRow.appendChild(el("th", { className: isNumericCell(value) ? "is-num" : null, text: value }));
+  }
+  table.appendChild(el("thead", null, headRow));
+  const bodyPart = el("tbody");
+  for (const row of rows) {
+    const tr = el("tr");
+    const width = Math.max(row.length, headerCells.length);
+    for (let i = 0; i < width; i += 1) {
+      const value = row[i] ?? "";
+      tr.appendChild(el("td", { className: isNumericCell(value) ? "is-num" : null, text: value }));
+    }
+    bodyPart.appendChild(tr);
+  }
+  table.appendChild(bodyPart);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+/** 표가 섞인 본문이면 표를 표로 그리고, 나머지 글은 자동 링크만 살려 담는다. */
+function appendRichText(container, segment) {
+  const blocks = splitMessageBlocks(segment);
+  if (!blocks.some((block) => block.kind === "table")) {
+    appendLinkedText(container, segment);
+    return;
+  }
+  blocks.forEach((block, index) => {
+    if (block.kind === "table") {
+      container.appendChild(buildMessageTable(block.header, block.rows));
+      return;
+    }
+    let text = block.text;
+    if (index === 0) text = text.replace(/^\n+/, "");
+    if (index === blocks.length - 1) text = text.replace(/\n+$/, "");
+    if (!text.trim()) return;
+    const span = el("div");
+    appendLinkedText(span, text);
+    container.appendChild(span);
+  });
 }
 
 const URL_SPLIT = /(https?:\/\/[^\s<>()]+)/g;
@@ -683,7 +730,7 @@ export function buildSafeMessageNodes(rawText) {
     if (idx > cursor) {
       const before = text.slice(cursor, idx);
       const span = el("div");
-      appendLinkedText(span, before);
+      appendRichText(span, before);
       wrapper.appendChild(span);
     }
     const codeBody = match[1].replace(/\n$/, "");
@@ -694,10 +741,10 @@ export function buildSafeMessageNodes(rawText) {
   if (cursor < text.length) {
     const rest = text.slice(cursor);
     if (cursor === 0) {
-      appendLinkedText(wrapper, rest);
+      appendRichText(wrapper, rest);
     } else {
       const span = el("div");
-      appendLinkedText(span, rest);
+      appendRichText(span, rest);
       wrapper.appendChild(span);
     }
   }

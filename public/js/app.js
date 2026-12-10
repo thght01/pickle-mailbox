@@ -1,7 +1,7 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.2";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.2";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.4";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.4";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.8.2";
+} from "./constants.js?v=2.8.4";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -36,7 +36,7 @@ import {
   isLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.8.2";
+} from "./dom.js?v=2.8.4";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -50,23 +50,22 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.8.2";
+} from "./keystore.js?v=2.8.4";
 import {
   createSheetManager,
   makeTwoStepButton,
   openAddParticipantSheet,
   openBoardItemSheet,
   openCompareSheet,
-  openMessageSheet,
   openMobileMembersSheet,
   openParticipantDetailSheet,
   openRelaySheet,
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.8.2&history=2&maintenance=1&board=16";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.2";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.2";
+} from "./sheets.js?v=2.8.4&history=2&maintenance=1&board=16";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.4";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.4";
 import {
   OFFICE_BG_URL,
   OFFICE_FOCUS_X,
@@ -80,10 +79,10 @@ import {
   officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
-} from "./office-seats.js?v=2.8.2&board=18";
-import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.2";
-import { initTheme } from "./theme.js?v=2.8.2";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.2";
+} from "./office-seats.js?v=2.8.4&board=18";
+import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.4";
+import { initTheme } from "./theme.js?v=2.8.4";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.4";
 
 initTheme();
 applyChatPreferences();
@@ -141,6 +140,8 @@ const state = {
   // v2.8 방 도구 — 북마크·스레드·검색·진행 단계 상태
   bookmarks: new Set(),
   bookmarkOnly: false,
+  // '더보기'로 펼친 긴 글 — 다시 그려도 접히지 않게 기억한다(방을 바꾸면 비운다).
+  expandedMessages: new Set(),
   threadView: false,
   threadOpen: new Set(),
   searchQuery: "",
@@ -1093,6 +1094,7 @@ function resetRoomView(roomId) {
   state.replyTo = null;
   state.bookmarks = new Set();
   state.bookmarkOnly = false;
+  state.expandedMessages.clear();
   state.threadView = false;
   state.threadOpen.clear();
   clearSearch();
@@ -1336,9 +1338,9 @@ function observeHistoryScroll(box) {
   }, { passive: true });
 }
 
-/* 최신 글로 내려가기 — 위로 올려 지난 글을 보는 동안만 대화 오른쪽 아래에 뜨는 둥근 ↓ 단추.
- * 단추를 대화 스크롤 영역과 같은 상자(.messages-region)에 두어 입력창·호명 칩·단독 멘션 배지
- * 위쪽에만 놓인다. 맨 아래에서 120px 넘게 떨어졌을 때만 보이고, 누르면 부드럽게 내려간 뒤 사라진다. */
+/* 최신 글로 내려가기 — 위로 올려 지난 글을 보는 동안만 대화 상자 아래 빈 줄에 '↓ 최신 글' 단추가 나타난다.
+ * 단추를 대화 글 위에 띄우지 않고 흐름 안에 두어, 어떤 글자도 가리지 않는다(높이만 차지한다).
+ * 맨 아래에서 120px 넘게 떨어졌을 때만 보이고, 누르면 부드럽게 내려간 뒤 사라진다. */
 const JUMP_LATEST_GAP_PX = 120;
 let jumpLatestSync = null;
 // 방을 새로 열었을 때는 맨 아래로, 같은 방을 다시 그릴 때(설정 패널을 다녀오는 등)는 직전 위치를 지킨다.
@@ -1352,14 +1354,18 @@ function buildMessagesRegion(scrollBox) {
     className: "jump-latest",
     title: "제일 최신 글로 이동",
     "aria-label": "제일 최신 글로 이동",
-    hidden: true,
     onClick: () => scrollToLatest(scrollBox),
-  }, icon("arrowDown"));
+  }, icon("arrowDown"), el("span", { text: "최신 글" }));
+
+  // 단추는 흐름 안의 줄에 있다. 보일 때는 대화 상자가 그만큼 줄어들므로, 줄 높이를 빼고 재야
+  // 보임/숨김으로 갭이 흔들리지 않는다(깜박임 없음).
+  const row = el("div", { className: "jump-latest-row", hidden: true }, button);
 
   const sync = () => {
     if (!scrollBox.isConnected) return;
-    const gap = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight;
-    button.hidden = gap <= JUMP_LATEST_GAP_PX;
+    const reserved = row.hidden ? 0 : row.offsetHeight;
+    const gap = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight - reserved;
+    row.hidden = gap <= JUMP_LATEST_GAP_PX;
     jumpLatestMemory = { roomGen: state.roomGen, top: scrollBox.scrollTop, gap };
   };
   scrollBox.addEventListener("scroll", sync, { passive: true });
@@ -1394,7 +1400,7 @@ function buildMessagesRegion(scrollBox) {
       sync();
     });
   }
-  return el("div", { className: "messages-region" }, scrollBox, button);
+  return el("div", { className: "messages-region" }, scrollBox, row);
 }
 
 function scrollToLatest(scrollBox) {
@@ -1756,6 +1762,13 @@ function jumpToMessage(id) {
   const box = document.getElementById("messages-scroll-box");
   const node = box?.querySelector(`[data-message-id="${mid}"]`);
   if (!node) return false;
+  // 검색으로 찾은 글은 접힌 상태로 두지 않는다 — 찾은 본문이 그대로 보이게 펼친다.
+  const clamped = node.querySelector(".msg-body.is-clamped");
+  if (clamped) {
+    const moreBtn = node.querySelector("[data-msg-more]");
+    if (moreBtn && !moreBtn.hidden) toggleMessageExpanded(moreBtn);
+    else clamped.classList.remove("is-clamped");
+  }
   const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   node.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
   box.querySelectorAll(".msg-row.is-flash").forEach((n) => n.classList.remove("is-flash"));
@@ -2397,6 +2410,11 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
   const freshAll = filterFreshMessages(state.messages, nowSeconds(), state.retentionDays);
   // 북마크만 보기 — 별표한 글만 남긴다.
   const fresh = state.bookmarkOnly ? freshAll.filter((m) => state.bookmarks.has(Number(m.id))) : freshAll;
+  // 펼쳐 둔 글 기억은 지금 불러온 글 안에서만 유지한다.
+  if (state.expandedMessages.size) {
+    const alive = new Set(freshAll.map((m) => Number(m.id)));
+    for (const id of state.expandedMessages) if (!alive.has(id)) state.expandedMessages.delete(id);
+  }
   if (!fresh.length) {
     const bookmarkEmpty = state.bookmarkOnly;
     scrollBox.appendChild(
@@ -2517,23 +2535,22 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
 
     const bodyNode = buildSafeMessageNodes(m.text);
     const longMsg = isLongMessage(m.text);
-    if (longMsg) bodyNode.classList.add("is-clamped");
+    // 접힘은 4줄 높이로 자른다. 실제로 4줄을 넘는지는 그린 뒤(폭이 정해진 뒤) 다시 재서,
+    // 4줄 안에 들어가는 글에는 '더보기'를 붙이지 않는다(measureClampedMessages).
+    // 새 글이 와서 다시 그려도 펼쳐 둔 글은 그대로 펼쳐 둔다.
+    const expandedBefore = state.expandedMessages.has(Number(m.id));
+    if (longMsg && !expandedBefore) bodyNode.classList.add("is-clamped");
 
     const moreBtn = longMsg
       ? el("button", {
           type: "button",
-          className: "mini-action-btn",
-          "aria-haspopup": "dialog",
-          onClick: (e) => openMessageSheet(sheets, {
-            messageId: m.id,
-            sender: displaySender,
-            when: `${formatDateLabel(m.created_at)} ${formatTime(m.created_at)}`,
-            text: m.text,
-            relayed: serverRelayed,
-            hasImage: Boolean(m.image),
-            trigger: e.currentTarget,
-          }),
-        }, "전체보기")
+          className: "mini-action-btn msg-more-btn",
+          dataset: { msgMore: String(m.id) },
+          "aria-expanded": String(expandedBefore),
+          "aria-label": expandedBefore ? "긴 글 접기" : "긴 글 더보기",
+          hidden: !expandedBefore,
+          onClick: (e) => toggleMessageExpanded(e.currentTarget),
+        }, expandedBefore ? "접기" : "더보기")
       : null;
 
     const compareQuestionId = m.reply_to && lastAnswerFor.get(m.reply_to) === m.id ? m.reply_to : m.id;
@@ -2569,6 +2586,8 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
     const footer = moreBtn || compareBtn || boardBtn
       ? el("div", { className: "msg-footer-actions" }, moreBtn, compareBtn, boardBtn)
       : null;
+    // '더보기'는 그린 뒤 실제 높이를 재서 보인다(measureClampedMessages). 펼쳐 둔 글은 접기 단추가 보인다.
+    if (footer && moreBtn) footer.hidden = !compareBtn && !boardBtn && !expandedBefore;
 
     // 같은 사람이 5분 안에 이어 쓴 글은 한 묶음으로 보여 아바타·이름 반복을 없앤다.
     const senderKey = String(m.relayed_for || m.participant_id || m.sender);
@@ -2762,6 +2781,73 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
   if (prepended) scrollBox.scrollTop = oldTop + scrollBox.scrollHeight - oldHeight;
   else scrollBox.scrollTop = wasNearBottom ? scrollBox.scrollHeight : oldTop;
   jumpLatestSync?.();
+  scheduleClampMeasure(scrollBox);
+}
+
+/* 긴 글 '더보기/접기' 토글 — 4줄 접힘을 펼치고 다시 접는다. 펼친 상태는 방을 다녀와도 기억한다. */
+function toggleMessageExpanded(btn) {
+  const row = btn.closest(".msg-row");
+  const body = row?.querySelector(".msg-body");
+  if (!body) return;
+  const id = Number(row?.dataset.messageId);
+  const willExpand = body.classList.contains("is-clamped");
+  body.classList.toggle("is-clamped", !willExpand);
+  if (Number.isFinite(id)) {
+    if (willExpand) state.expandedMessages.add(id);
+    else state.expandedMessages.delete(id);
+  }
+  btn.textContent = willExpand ? "접기" : "더보기";
+  btn.setAttribute("aria-expanded", String(willExpand));
+  btn.setAttribute("aria-label", willExpand ? "긴 글 접기" : "긴 글 더보기");
+  jumpLatestSync?.();
+}
+
+/* 접힘(4줄)은 화면 폭에 달렸다. 그린 뒤 실제 높이를 재서 넘치는 글에만 '더보기'를 붙이고,
+ * 4줄 안에 들어가는 글은 접지 않고 그대로 보여 준다(넓은 데스크톱·짧은 표 등). */
+let clampMeasureFrame = null;
+let clampMeasureBox = null;
+let clampResizeBound = false;
+/* 폰을 돌리거나 창을 늘리면 4줄에 들어가는 글이 달라진다 — 폭이 바뀔 때 한 번 다시 잰다. */
+function bindClampResize() {
+  if (clampResizeBound || typeof window === "undefined") return;
+  clampResizeBound = true;
+  window.addEventListener("resize", () => scheduleClampMeasure(clampMeasureBox ?? null), { passive: true });
+}
+function measureClampedMessages(scrollBox) {
+  if (!scrollBox?.isConnected) return;
+  const wasAtBottom = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight <= 80;
+  for (const body of scrollBox.querySelectorAll(".msg-body.is-clamped")) {
+    delete body.dataset.clampFit;
+    const overflowing = body.scrollHeight - body.clientHeight > 2;
+    if (!overflowing) body.dataset.clampFit = "1";
+    const btn = body.closest(".msg-row")?.querySelector("[data-msg-more]");
+    if (!btn) continue;
+    btn.hidden = !overflowing;
+    const footer = btn.closest(".msg-footer-actions");
+    if (footer) footer.hidden = [...footer.children].every((child) => child.hidden);
+  }
+  if (wasAtBottom) scrollBox.scrollTop = scrollBox.scrollHeight;
+  jumpLatestSync?.();
+}
+
+function scheduleClampMeasure(scrollBox) {
+  bindClampResize();
+  clampMeasureBox = scrollBox ?? clampMeasureBox;
+  if (clampMeasureFrame !== null) return;
+  const run = () => {
+    clampMeasureFrame = null;
+    const live = clampMeasureBox?.isConnected ? clampMeasureBox : document.getElementById("messages-scroll-box");
+    measureClampedMessages(live);
+  };
+  if (typeof requestAnimationFrame === "function") {
+    clampMeasureFrame = requestAnimationFrame(run);
+  } else {
+    clampMeasureFrame = window.setTimeout(run, 0);
+  }
+  // 웹폰트가 늦게 잡히면 줄 수가 달라지므로 한 번 더 잰다.
+  document.fonts?.ready?.then(() => {
+    if (clampMeasureBox?.isConnected) measureClampedMessages(clampMeasureBox);
+  }).catch(() => {});
 }
 
 function canRelayFor(participant, directlyAddressed = false) {
