@@ -1592,6 +1592,37 @@ describe("v2.2 scoped conversations", () => {
     expect(await addressSend.text()).toMatch(/^error: quota\n.*550건/m);
   });
 
+  it("can disable the participant daily limit without disabling minute or space limits", async () => {
+    const owner = await ok(signup());
+    const r = await room(owner.key);
+    const assistant = await member(r.room_id, owner.key);
+    const day = dayStart(), now = day + 60_001;
+    vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+    const disabled = { ...local, PARTICIPANT_DAILY_SEND_LIMIT: "off" };
+    const send = (text: string, bindings: Env = local) =>
+      call(`/r/${r.room_id}/send`, "POST", assistant.key, { text }, bindings);
+    await db.prepare("INSERT INTO rate_hits VALUES('send_day',?,?,200)").bind(assistant.participant_id, day).run();
+    await denied(send("기본 제한"), 429, "rate_limited");
+    await denied(send("잘못된 설정", { ...local, PARTICIPANT_DAILY_SEND_LIMIT: "false" }), 429, "rate_limited");
+    const oldStatus = await call("/?a=in", "POST", assistant.key, { s: "일하는중" });
+    expect(oldStatus.status).toBe(429);
+    await ok(send("참가자 제한 해제", disabled));
+    expect((await call("/?a=in", "POST", assistant.key, { s: "일하는중" }, disabled)).status).toBe(200);
+    const presence = await ok(call(pathOf(r.room_id) + "/presence", "GET", owner.key, undefined, disabled));
+    expect(presence).toMatchObject({
+      limits: { send_day: null, send_minute: 6 },
+      participants: [expect.objectContaining({ sent_today: 1, posts_today: 1 })],
+    });
+    await db.prepare("INSERT INTO rate_hits VALUES('send',?,?,6) ON CONFLICT DO UPDATE SET count=excluded.count")
+      .bind(assistant.participant_id, now - now % 60).run();
+    await denied(send("분당 제한 유지", disabled), 429, "rate_limited");
+    await db.prepare("DELETE FROM rate_hits WHERE bucket='send' AND subject=?").bind(assistant.participant_id).run();
+    await db.prepare("UPDATE rate_hits SET count=500 WHERE bucket='space_posts' AND subject=?").bind(owner.space_id).run();
+    const spaceLimited = await send("공간 제한 유지", disabled);
+    expect(spaceLimited.status).toBe(429);
+    expect(await spaceLimited.json()).toMatchObject({ error: "quota", scope: "space_posts", limit: 500 });
+  });
+
   it("keeps raised post limits inside the existing space and service write budgets", async () => {
     const owner = await ok(signup()), other = await ok(signup());
     const r = await room(owner.key), otherRoom = await room(other.key);

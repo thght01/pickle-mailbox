@@ -2161,7 +2161,7 @@ function openStageSheet(message, trigger) {
   });
 }
 
-/** 연결 상태 대시보드 — 참가자별 지금 상태·마지막 활동·오늘 전송량(한도 200). */
+/** 연결 상태 대시보드 — 참가자별 지금 상태·마지막 활동·오늘 전송량과 설정된 한도. */
 async function openPresenceSheet(trigger) {
   const roomId = toolsRoomId();
   if (!roomId) return;
@@ -2218,7 +2218,7 @@ function renderPresence(summary, list, data) {
   clearNode(summary);
   clearNode(list);
   const counts = data?.summary ?? {};
-  const dayLimit = Number(data?.limits?.send_day) || 200;
+  const dayLimit = data?.limits?.send_day === null ? null : Number(data?.limits?.send_day) || 200;
   const nowSec = Number(data?.now) || nowSeconds();
   for (const [key, label] of PRESENCE_SUMMARY) {
     summary.appendChild(
@@ -2237,6 +2237,7 @@ function renderPresence(summary, list, data) {
     const presence = p.status && Object.hasOwn(PRESENCE_STATUS, p.status) ? PRESENCE_STATUS[p.status] : null;
     const lastSec = Number(p.last_post_at || p.last_read_at || 0);
     const sent = Number(p.sent_today || 0);
+    const sentLabel = dayLimit === null ? `${sent}건` : `${sent}/${dayLimit}건`;
     list.appendChild(
       el(
         "div",
@@ -2259,13 +2260,13 @@ function renderPresence(summary, list, data) {
           p.status_task ? el("p", { className: "presence-task", text: p.status_task }) : null,
           el("p", {
             className: "presence-meta",
-            text: `마지막 활동 ${lastSec ? formatAgo(lastSec, nowSec) : "기록 없음"} · 오늘 ${sent}/${dayLimit}건`,
+            text: `마지막 활동 ${lastSec ? formatAgo(lastSec, nowSec) : "기록 없음"} · 오늘 ${sentLabel}`,
           }),
-          el("progress", {
+          dayLimit === null ? null : el("progress", {
             className: "presence-bar",
             max: String(dayLimit),
             value: String(Math.min(sent, dayLimit)),
-            "aria-label": `${p.name} 오늘 전송 ${sent}/${dayLimit}건`,
+            "aria-label": `${p.name} 오늘 전송 ${sentLabel}`,
           }),
         ),
       ),

@@ -107,3 +107,8 @@ export const LIMITS: Record<string, [number, number]> = {
   space_day: [10_000, 86400],
   admin: [60, 60], // per owner
 };
+
+/** Only an explicit deployment setting removes the participant daily send limit. */
+export function participantDailySendLimit(setting?: string): number | null {
+  return setting === "off" ? null : LIMITS.send_day[0];
+}

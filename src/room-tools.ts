@@ -3,7 +3,7 @@
 
 import { json, nowSeconds, type Env } from "./app";
 import { retentionCutoff, retentionGuard } from "./retention";
-import { LIMITS, Refused } from "./policy";
+import { LIMITS, participantDailySendLimit, Refused } from "./policy";
 import { refusal, requireSql } from "./transaction";
 
 /** spaceCredential이 돌려주는 값 가운데 이 파일이 쓰는 부분만. */
@@ -194,7 +194,7 @@ export async function setMessageStage(
 
 /**
  * 연결 상태 대시보드: 참가자별 지금 상태(일하는중·쉬는중·회의중·끝), 마지막 활동, 오늘 전송량/한도.
- * send_day 카운터(rate_hits)가 실제 전송 한도이고, posts_today는 오늘 올라온 글 수다.
+ * 한도가 켜져 있으면 전송 시도 수, 꺼져 있으면 오늘 올라온 글 수를 표시한다.
  */
 export async function readPresence(env: Env, space: RoomToolsSpace, room: string) {
   const db = env.DB;
@@ -202,6 +202,7 @@ export async function readPresence(env: Env, space: RoomToolsSpace, room: string
   const cutoff = retentionCutoff(space.retentionDays, now);
   const day = now - (now % 86400);
   const minuteStart = now - (now % 60);
+  const dailyLimit = participantDailySendLimit(env.PARTICIPANT_DAILY_SEND_LIMIT);
   const results = await db.batch([
     ...roomGuards(db, space, room),
     db.prepare(
@@ -236,7 +237,7 @@ export async function readPresence(env: Env, space: RoomToolsSpace, room: string
       is_owner: Boolean(row.is_owner),
       revoked: Boolean(row.revoked),
       status,
-      sent_today: Math.max(sendDay, posts),
+      sent_today: dailyLimit === null ? posts : Math.max(sendDay, posts),
       posts_today: posts,
       send_minute_count: Number(row.send_minute_count ?? 0),
     };
@@ -246,6 +247,6 @@ export async function readPresence(env: Env, space: RoomToolsSpace, room: string
     room,
     participants,
     summary,
-    limits: { send_day: LIMITS.send_day[0], send_minute: LIMITS.send[0], participants: PRESENCE_LIMIT },
+    limits: { send_day: dailyLimit, send_minute: LIMITS.send[0], participants: PRESENCE_LIMIT },
   });
 }

@@ -13,7 +13,7 @@ import { api, apiError, serveAsset } from "./v2";
 import { mcpFailure, mcpRoute } from "./mcp";
 import { recordKeyIssuance } from "./key-issuance";
 import { assistantText, humanLink, manualGuide, urlActionGuide } from "./guide";
-import { cleanChoices, cleanName, cleanText, isPreviewBot, LIMITS, Refused } from "./policy";
+import { cleanChoices, cleanName, cleanText, isPreviewBot, LIMITS, participantDailySendLimit, Refused } from "./policy";
 import {
   decorateQuestionStates, hasRelay, questionContext, questionStates, RELAY_ROWS, relayTurns,
   routeQuestion, safeExcerpt, type QuestionState, type RelayTurn,
@@ -37,6 +37,7 @@ export interface Env extends ImageSettings, FileSettings {
   FILE_UPLOADS?: string;
   SIGNUP_OPEN?: string;
   SPACE_DAILY_WRITE_LIMIT?: string;
+  PARTICIPANT_DAILY_SEND_LIMIT?: string;
   TURNSTILE_SITEKEY?: string;
   TURNSTILE_SECRET?: string;
   SOURCE_HASH_KEY?: string;
@@ -656,11 +657,15 @@ export async function readWithTicket(
   return [page, more, ticket, questions, turns, next, previous];
 }
 
+function usesParticipantDailySendLimit(env: Env, who: Participant): boolean {
+  return !who.space_guard && participantDailySendLimit(env.PARTICIPANT_DAILY_SEND_LIMIT) !== null;
+}
+
 function sendAdmission(env: Env, who: Participant, now: number, day: number, estimatedWrites: number) {
   const guards = who.space_guard ? [who.space_guard] : [];
 
   guards.push(requireSql(env.DB, "forbidden", STILL_VALID, who.id, who.key_hash, who.key_epoch));
-  const buckets = who.space_guard ? ["send"] : ["send", "send_day"];
+  const buckets = usesParticipantDailySendLimit(env, who) ? ["send", "send_day"] : ["send"];
   for (const bucket of buckets) {
     const [limit, window] = LIMITS[bucket];
     guards.push(requireSql(env.DB, "rate_limited", dayCount + "<?", bucket, who.id, now - now % window, limit));
@@ -702,7 +707,7 @@ export async function sendMessage(
   fileUpload?: () => Promise<FileData> | FileData,
 ): Promise<number> {
   if (await exhausted(env, "send", who.id) ||
-      (!who.space_guard && await exhausted(env, "send_day", who.id)))
+      (usesParticipantDailySendLimit(env, who) && await exhausted(env, "send_day", who.id)))
     throw new Refused("rate_limited");
   let body: string;
   let replyTo: number | null;
@@ -1153,7 +1158,8 @@ async function urlActionRoute(request: Request, env: Env, url: URL, action: stri
         if ([...task].length > URL_TASK_MAX) throw new Refused("task_too_long");
       }
       if (await exhausted(env, "send", who.id) || !(await allow(env, "send", who.id))) throw new Refused("rate_limited");
-      if (!who.space_guard && (await exhausted(env, "send_day", who.id) || !(await allow(env, "send_day", who.id))))
+      if (usesParticipantDailySendLimit(env, who) &&
+          (await exhausted(env, "send_day", who.id) || !(await allow(env, "send_day", who.id))))
         throw new Refused("rate_limited");
       const now = nowSeconds();
       const updated = await env.DB.prepare(

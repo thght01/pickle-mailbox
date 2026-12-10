@@ -20,6 +20,7 @@
     // "PUBLIC_BASE_URL": "https://your-host.example", // 필수 설정입니다. HTTPS 강제와 HSTS에 쓰입니다.
     // "IMAGE_UPLOADS": "off",
     // "FILE_UPLOADS": "off",
+    // "PARTICIPANT_DAILY_SEND_LIMIT": "off", // 선택: 참가자별 하루 200회 전송 제한만 해제
     "KEY_EPOCH": "0",
     "SIGNUP_OPEN": "invite",
     "TURNSTILE_SITEKEY": "REPLACE_WITH_YOUR_TURNSTILE_SITEKEY"
