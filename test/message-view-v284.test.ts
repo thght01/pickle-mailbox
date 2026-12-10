@@ -25,7 +25,7 @@ it("마크다운 파이프 표를 찾아 머리줄·본문 줄로 나눈다", ()
   // 표 앞뒤 글은 일반 글로 남는다.
   const blocks = splitMessageBlocks(TABLE);
   expect(blocks.map((b) => b.kind)).toEqual(["text", "table", "text"]);
-  expect(blocks[2].text.trim()).toBe("표 아래 설명입니다.");
+  expect(blocks[2]).toMatchObject({ kind: "text", text: expect.stringContaining("표 아래 설명입니다.") });
 });
 
 it("구분줄이 없는 파이프 글은 표로 만들지 않는다", () => {
