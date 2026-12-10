@@ -2598,6 +2598,45 @@ button.conn-pill-main:focus-visible {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 칩 왼쪽의 연결 상태 점 — 위쪽 띠의 점과 같은 색 규칙을 쓴다.
+ * 초록 = 확인 주기 안, 주황 = 확인 예정 시각 지남, 회색 = 아직 확인 전, 점선 = 답 옮기기 전용 */
+.call-chip-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--line-strong);
+}
+
+.call-chip-dot[data-state="on"] {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.call-chip-dot[data-state="wait"] {
+  background: var(--warn);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 16%, transparent);
+}
+
+.call-chip-dot[data-state="off"] {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+.call-chip-dot[data-state="relay"] {
+  background: transparent;
+  border: 1.5px dashed var(--warn);
+}
+
+/* 길게 누르는 동안의 표시 — 손가락을 대고 있으면 테두리가 강조된다. */
+.call-chip[data-pressing="1"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: scale(0.97);
 }
 
 .call-chip:hover {
@@ -3765,6 +3804,27 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   height: 14px;
 }
 
+/* 폰 요약 단추: 좁은 화면에서만 돋보기 단추로 검색을 펼친다. */
+.tool-chip-icon {
+  min-width: 36px;
+  justify-content: center;
+  padding: 0 8px;
+}
+
+/* 단추의 display: inline-flex 가 .mobile-only(display: none)를 덮지 않게 한다. */
+.tool-chip.mobile-only {
+  display: none;
+}
+
+/* 좀은 화면용 짧은 이름 — 넓은 화면에서는 숨긴다. */
+.tool-chip-text-sm {
+  display: none;
+}
+.tool-chip-count {
+  min-width: 1ch;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- 2. 검색 결과 패널 ---- */
 .chat-search-panel {
   flex: 1 1 100%;
@@ -4179,13 +4239,30 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   }
 }
 
-@media (max-width: 560px) {
-  .chat-tools {
-    padding: var(--sp-2) var(--sp-3);
-    gap: 6px;
+@media (max-width: 640px) {
+  /* 폰: 위쪽 검색·도구 줄을 한 줄 요약으로 접고, 위쪽 연결 상태 띠는 감춘다.
+   * 상태 점은 입력창 위 호명 칩이 대신 보여 주므로 기능이 사라지는 것이 아니라 자리만 옮긴다. */
+  .status-strip-slot {
+    display: none;
   }
 
-  .chat-search {
+  .chat-trust-notice > summary {
+    min-height: 30px;
+    padding-block: 4px;
+  }
+
+  .chat-tools {
+    padding: 6px var(--sp-3);
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .chat-tools .chat-search {
+    display: none;
+  }
+
+  .chat-tools.is-searching .chat-search {
+    display: flex;
     flex: 1 1 100%;
   }
 
@@ -4193,12 +4270,30 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
     width: 100%;
     justify-content: space-between;
     gap: 6px;
+    flex-wrap: nowrap;
   }
 
   .tool-chip {
-    flex: 1 1 0;
+    flex: 0 0 auto;
     justify-content: center;
-    padding: 0 6px;
+    min-height: 34px;
+    padding: 0 10px;
+  }
+
+  .tool-chip.mobile-only {
+    display: inline-flex;
+  }
+
+  .tool-chip-text-sm {
+    display: inline;
+  }
+
+  .tool-chip-text-lg {
+    display: none;
+  }
+
+  .chat-search-panel {
+    max-height: 34vh;
   }
 
   .thread-summary {
@@ -4212,8 +4307,19 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   .msg-row.is-thread-depth-2 {
     margin-left: 36px;
   }
+}
 
-  .chat-search-panel {
-    max-height: 32vh;
+/* 아주 좀은 폰(320px): 입력창이 한 줄에 들어가도록 좌우 여백만 줄인다. */
+@media (max-width: 360px) {
+  .composer-row {
+    gap: 6px;
+  }
+
+  .composer-input {
+    padding-inline: 10px;
+  }
+
+  .chat-tools .tool-chip {
+    padding: 0 8px;
   }
 }

@@ -1484,6 +1484,8 @@ state.expirySweepTimer = window.setInterval(() => {
 window.setInterval(() => {
   if (!document.hidden) {
     refreshLiveCheckNodes(document);
+    // 폰에서 연결 상태 띠 대신 쓰는 호명 칩의 상태 점도 같이 맞춘다.
+    composerChips?.syncStates?.();
   }
 }, 15000);
 
@@ -1665,6 +1667,7 @@ const PRESENCE_SUMMARY = Object.freeze([
 ]);
 
 let chatToolsSync = null;
+let chatToolsCloseSearch = null;
 let searchSignature = "";
 
 function messageStageLabel(stage) {
@@ -1781,7 +1784,10 @@ function renderSearchPanel(panel) {
       el("button", {
         type: "button",
         className: "mini-action-btn",
-        onClick: () => clearSearch(),
+        onClick: () => {
+          clearSearch();
+          if (typeof chatToolsCloseSearch === "function") chatToolsCloseSearch();
+        },
       }, "검색 닫기"),
     ),
   );
@@ -1856,26 +1862,65 @@ function buildChatTools() {
     icon("close", "icon-sm"),
   );
   const panel = el("div", { className: "chat-search-panel", role: "region", "aria-label": "검색 결과", hidden: true });
+  // 폰에서는 검색창을 접어 두고 돋보기 단추로 필요할 때만 연다(대화 영역을 넓게 쓴다).
+  const searchToggle = el("button", {
+    type: "button",
+    className: "tool-chip tool-chip-icon mobile-only",
+    title: "글 검색 열기",
+    "aria-label": "글 검색 열기",
+    "aria-expanded": "false",
+  }, icon("search", "icon-sm"));
   const threadBtn = el("button", { type: "button", className: "tool-chip", title: "같은 글에 달린 답글을 묶어서 보기" });
   const bookmarkBtn = el("button", { type: "button", className: "tool-chip", title: "별표한 글만 보기" });
   const presenceBtn = el("button", {
     type: "button",
     className: "tool-chip",
     title: "연결 상태 대시보드 (지금 상태·마지막 활동·오늘 전송량)",
+    "aria-label": "연결 상태 대시보드",
     onClick: (e) => void openPresenceSheet(e.currentTarget),
-  }, icon("users", "icon-sm"), el("span", { text: "상태" }));
+  }, icon("users", "icon-sm"), el("span", { className: "tool-chip-text", text: "상태" }));
+  const toolsBox = el("div", {
+    className: state.searchQuery ? "chat-tools is-searching" : "chat-tools",
+    role: "group",
+    "aria-label": "방 도구",
+  });
+  const searchOpen = () => toolsBox.classList.contains("is-searching");
+  const setSearchOpen = (open) => {
+    toolsBox.classList.toggle("is-searching", open);
+    searchToggle.setAttribute("aria-expanded", String(open));
+    const label = open ? "글 검색 닫기" : "글 검색 열기";
+    searchToggle.setAttribute("aria-label", label);
+    searchToggle.title = label;
+    if (open) {
+      searchInput.focus();
+      return;
+    }
+    if (state.searchQuery) clearSearch();
+    searchInput.blur();
+  };
+  searchToggle.addEventListener("click", () => setSearchOpen(!searchOpen()));
   const sync = () => {
     searchClear.hidden = !searchInput.value;
     const threaded = Boolean(state.threadView);
     threadBtn.classList.toggle("is-on", threaded);
     threadBtn.setAttribute("aria-pressed", String(threaded));
+    threadBtn.setAttribute("aria-label", threaded ? "스레드로 보기 끄기" : "같은 글에 달린 답글을 묶어서 보기");
     clearNode(threadBtn);
-    threadBtn.append(icon("thread", "icon-sm"), el("span", { text: threaded ? "스레드 보는 중" : "스레드로 보기" }));
+    threadBtn.append(
+      icon("thread", "icon-sm"),
+      el("span", { className: "tool-chip-text tool-chip-text-lg", text: threaded ? "스레드 보는 중" : "스레드로 보기" }),
+      el("span", { className: "tool-chip-text tool-chip-text-sm", text: threaded ? "보는 중" : "스레드" }),
+    );
     const bookmarked = Boolean(state.bookmarkOnly);
     bookmarkBtn.classList.toggle("is-on", bookmarked);
     bookmarkBtn.setAttribute("aria-pressed", String(bookmarked));
+    bookmarkBtn.setAttribute("aria-label", `북마크한 글만 보기 (${state.bookmarks.size}개)`);
     clearNode(bookmarkBtn);
-    bookmarkBtn.append(icon("star", "icon-sm"), el("span", { text: `북마크 ${state.bookmarks.size}` }));
+    bookmarkBtn.append(
+      icon("star", "icon-sm"),
+      el("span", { className: "tool-chip-text", text: "북마크" }),
+      el("span", { className: "tool-chip-count", text: String(state.bookmarks.size) }),
+    );
     const signature = [state.searchQuery, state.searchState, state.searchCount, state.searchResults[0]?.id ?? 0].join("|");
     if (signature !== searchSignature) {
       searchSignature = signature;
@@ -1916,17 +1961,18 @@ function buildChatTools() {
     if (e.key === "Escape") {
       e.preventDefault();
       clearSearch();
+      setSearchOpen(false);
     }
   });
   chatToolsSync = sync;
+  chatToolsCloseSearch = () => setSearchOpen(false);
   sync();
-  return el(
-    "div",
-    { className: "chat-tools", role: "group", "aria-label": "방 도구" },
+  toolsBox.append(
     el("div", { className: "chat-search" }, icon("search", "icon-sm"), searchInput, searchClear),
-    el("div", { className: "chat-tools-actions" }, threadBtn, bookmarkBtn, presenceBtn),
+    el("div", { className: "chat-tools-actions" }, searchToggle, threadBtn, bookmarkBtn, presenceBtn),
     panel,
   );
+  return toolsBox;
 }
 
 /** 북마크 토글 — 별표를 먼저 바꾸고 서버에 저장한다. */
@@ -3091,20 +3137,59 @@ function buildChatSettingsButton(isGuest, label = "채팅 설정", extraClass = 
 
 /* 호명 칩 바 — 방에 있는 비서 이름을 그대로 넣어 호명 문법(다들·이름·A → B)을 한 번에 쓴다.
  * 서버 계약은 그대로다. 입력창에 문구만 넣으므로 보내기 전에 고칠 수 있다.
- * 비서 이름 칩은 @이름 단독 멘션으로 넣어, 연결 상태 띠·보낸이 이름을 눌렀을 때와 같은 결과가 된다. */
-function buildCallChipsRow({ onInsert, onMention = onInsert }) {
+ * 비서 이름 칩은 @이름 단독 멘션으로 넣어, 연결 상태 띠·보낸이 이름을 눌렀을 때와 같은 결과가 된다.
+ * 폰에서는 위쪽 연결 상태 띠를 감추므로, 칩 안의 상태 점(초록·주황·회색·점선)이 그 띠를 대신한다.
+ * 방 주인 화면에서는 비서 칩을 길게 눌러 참가자 정보(이름·역할·열쇠)를 연다 — 띠의 사람 아이콘과 같은 시트다. */
+const CHIP_LONG_PRESS_MS = 550;
+
+function buildCallChipsRow({ onInsert, onMention = onInsert, onPick = null }) {
   const assistants = currentParticipants().filter((p) => p.kind === "assistant" && !p.revoked);
   if (!assistants.length) return null;
 
-  const makeChip = (label, phrase, participant = null, isRelay = false) =>
-    el(
+  const makeChip = (label, phrase, participant = null, isRelay = false) => {
+    const pillState = participant ? statusPillState(participant) : null;
+    const canPick = Boolean(participant && typeof onPick === "function");
+    let pressTimer = null;
+    let pressReady = false;
+    let pressTarget = null;
+    let suppressClick = false;
+    const cancelPress = () => {
+      if (pressTimer !== null) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    };
+    const pickLabel = canPick ? " · 길게 누르면 참가자 정보" : "";
+    const chip = el(
       "button",
       {
         type: "button",
-        className: isRelay ? "call-chip is-relay" : participant ? "call-chip" : "call-chip is-all",
-        title: `입력창에 “${phrase}” 넣기`,
-        onClick: () => (participant ? onMention(participant.name) : onInsert(phrase)),
+        className: [
+          isRelay ? "call-chip is-relay" : participant ? "call-chip" : "call-chip is-all",
+          participant ? "has-state" : "",
+        ].filter(Boolean).join(" "),
+        title: participant
+          ? `${participant.name} · ${STATUS_PILL_TEXT[pillState]}${pickLabel}`
+          : `입력창에 “${phrase}” 넣기`,
+        "aria-label": participant
+          ? `${participant.name} · ${STATUS_PILL_TEXT[pillState]} · 눌러서 @${participant.name} 단독 멘션${pickLabel}`
+          : `입력창에 “${phrase}” 넣기`,
+        onClick: () => {
+          if (suppressClick) {
+            suppressClick = false;
+            return;
+          }
+          if (participant) onMention(participant.name);
+          else onInsert(phrase);
+        },
       },
+      participant
+        ? el("span", {
+            className: "call-chip-dot",
+            dataset: { state: pillState, participantId: participant.id },
+            "aria-hidden": "true",
+          })
+        : null,
       participant
         ? buildAvatar(participant.name, kindMeta(participant).id, "call-chip-avatar", profileWithAvatar(participant))
         : el("span", {
@@ -3114,11 +3199,45 @@ function buildCallChipsRow({ onInsert, onMention = onInsert }) {
           }),
       el("span", { className: "call-chip-label", text: label }),
     );
+    if (canPick) {
+      chip.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        pressTarget = e.currentTarget;
+        pressReady = false;
+        cancelPress();
+        pressTimer = window.setTimeout(() => {
+          pressTimer = null;
+          pressReady = true;
+          chip.dataset.pressing = "1";
+        }, CHIP_LONG_PRESS_MS);
+      });
+      const endPress = (open) => {
+        cancelPress();
+        delete chip.dataset.pressing;
+        if (open && pressReady) {
+          pressReady = false;
+          suppressClick = true;
+          const target = pressTarget;
+          // 이 pointerup 뒤에 오는 click(단독 멘션)을 먼저 흘려보낸 다음 시트를 연다.
+          // 바로 열면 시트 배경이 그 click을 받아 열리자마자 닫힌다.
+          window.setTimeout(() => {
+            suppressClick = false;
+            if (target?.isConnected) onPick(participant, target);
+          }, 0);
+        }
+        pressReady = false;
+      };
+      chip.addEventListener("pointerup", () => endPress(true));
+      chip.addEventListener("pointerleave", () => endPress(false));
+      chip.addEventListener("pointercancel", () => endPress(false));
+    }
+    return chip;
+  };
 
   const row = el("div", {
     className: "call-chips",
     role: "group",
-    "aria-label": "호명 칩 — 누르면 입력창에 들어갑니다",
+    "aria-label": "호명 칩 — 누르면 입력창에 들어가고, 비서 이름은 길게 누르면 참가자 정보가 열립니다",
   });
   row.append(makeChip("다들", "다들, "));
   for (const p of assistants) row.append(makeChip(p.name, `@${p.name} `, p));
@@ -3430,11 +3549,26 @@ function buildComposer({ isGuest }) {
   function refreshCallChips() {
     if (callChipsSlot.contains(document.activeElement)) return;
     clearNode(callChipsSlot);
-    const row = buildCallChipsRow({ onInsert: insertCallPhrase, onMention: setMention });
+    const row = buildCallChipsRow({
+      onInsert: insertCallPhrase,
+      onMention: setMention,
+      // 참가자 정보는 방 주인 앱에서만 연다(초대 손님 화면은 띠와 같게 정보 시트가 없다).
+      onPick: isGuest ? null : (participant, trigger) => triggerParticipantDetail(participant, trigger),
+    });
     if (row) callChipsSlot.appendChild(row);
   }
+  // 15초마다 상태 점 색만 다시 맞춘다(칩을 다시 그리지 않으므로 스크롤·포커스가 튀지 않는다).
+  function syncCallChipStates() {
+    const dots = callChipsSlot.querySelectorAll(".call-chip-dot[data-participant-id]");
+    if (!dots.length) return;
+    const byId = new Map(currentParticipants().map((p) => [p.id, p]));
+    for (const dot of dots) {
+      const participant = byId.get(dot.dataset.participantId);
+      if (participant) dot.dataset.state = statusPillState(participant);
+    }
+  }
   refreshCallChips();
-  composerChips = { refresh: refreshCallChips };
+  composerChips = { refresh: refreshCallChips, syncStates: syncCallChipStates };
   syncMentionBar();
 
   const form = el(

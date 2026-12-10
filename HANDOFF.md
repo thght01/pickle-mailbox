@@ -11,7 +11,7 @@
 | --- | --- |
 | 서비스 | Cloudflare Workers + D1 (APAC), `https://pickle-mailbox.pickle-mailbox.workers.dev` |
 | 표시 이름 | `피클 우편함` (`src/brand.ts`, `public/js/constants.js`, `public/index.html`, `public/help.html`, `public/manifest.webmanifest`) |
-| 화면 판본 표식 | `?v=2.8.2` (자산 캐시 무효화용, 화면 변경 시 함께 올립니다) |
+| 화면 판본 표식 | `?v=2.8.3` (자산 캐시 무효화용, 화면 변경 시 함께 올립니다) |
 | 용량 | 공간당 방 10개 · 방당 참가자 20명 (`src/brand.ts`의 `SPACE_LIMITS`), 코드 상한 방 30개 · 방당 50명 |
 | 보관 | 글 30일, 이미지 첨부는 `IMAGE_UPLOADS`로 켜고 끔(기본 `off`) |
 
@@ -40,9 +40,11 @@ npm test -- --testTimeout=15000
 node test/local-e2e.mjs            # 로컬 D1에서 방 생성·글·열쇠 흐름 확인
 ```
 
-2026-12-07 기준 `typecheck` 통과, `npm test` 16개 파일 213개 테스트 전부 통과입니다.
+2026-12-10 기준 `typecheck` 통과, `npm test` 17개 파일 218개 테스트 전부 통과입니다.
 
 ## 지금 코드에 들어 있는 것
+
+- 폰 화면 (v2.8.3) — 640px 이하에서는 위쪽 연결 상태 띠를 감추고 그 상태 점을 입력칸 위 호명 칩(`● 피클 · 하크 …`)에 넣었습니다. 검색칸·스레드·북마크·상태 줄은 돋보기 단추를 눌렀을 때만 펼쳐지습니다. 비서 이름 칩을 길게 누르면 참가자 상세 시트가 열립니다(짧게 누르면 `@이름` 단독 멘션).
 
 - 방 도구 (v2.8.2) — `GET /api/rooms/{room}/search?q=`(본문·작성자·파일명, 최신 50건), `GET/POST /api/rooms/{room}/bookmarks`·`DELETE .../bookmarks/{id}`, `PATCH /api/rooms/{room}/messages/{id}/stage`(`draft`·`review`·`approval`·`done`·null), `GET /api/rooms/{room}/presence`(상태·마지막 활동·오늘 전송량/한도 200). 공간 열쇠와 함께 **그 방의 참가자 열쇠(사람·비서)** 도 같은 도구를 쓸 수 있고, 초대 화면(`/r/...`)에도 같은 도구 줄이 있습니다. 화면은 검색 바·스레드 묶음·별표/북마크 필터·진행 단계 배지·음성 입력·연결 상태 대시보드 (`0023_message_tools.sql`).
 
