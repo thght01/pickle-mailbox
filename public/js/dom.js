@@ -7,9 +7,9 @@ import {
   SENSITIVE_PATTERN,
   kindMeta,
   resolveIntervalMinutes,
-} from "./constants.js?v=2.8.4";
-import { isNumericCell, splitMessageBlocks } from "./message-tables.js?v=2.8.4";
-import { applyTheme, getThemeMode, onThemeChange } from "./theme.js?v=2.8.4";
+} from "./constants.js?v=2.8.5";
+import { isNumericCell, splitMessageBlocks } from "./message-tables.js?v=2.8.5";
+import { applyTheme, getThemeMode, onThemeChange } from "./theme.js?v=2.8.5";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -139,6 +139,10 @@ const ICON_PATHS = {
     ["path", { d: "M4 12H13" }],
     ["path", { d: "M4 18H10" }],
     ["path", { d: "M17 10V16H14" }],
+  ],
+  // 말풍선 채팅 보기 (v2.8.5)
+  chatBubble: [
+    ["path", { d: "M20.5 12.2C20.5 16.6 16.7 20 12 20C10.7 20 9.5 19.8 8.4 19.3L4 20.5L5.1 16.4C4.2 15.2 3.5 13.8 3.5 12.2C3.5 7.8 7.3 4.5 12 4.5C16.7 4.5 20.5 7.8 20.5 12.2Z" }],
   ],
   mic: [
     ["rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }],
@@ -621,7 +625,7 @@ export function filterFreshMessages(messages, now = nowSeconds(), retentionDays 
   return messages.filter((m) => Number.isFinite(m?.created_at) && m.created_at > cutoff);
 }
 
-export { MESSAGE_CLAMP_LINES, isLongMessage } from "./message-tables.js?v=2.8.4";
+export { MESSAGE_CLAMP_LINES, isLongMessage } from "./message-tables.js?v=2.8.5";
 
 /** 마크다운 파이프 표 하나를 가로 스크롤 상자에 담아 만든다. 좁은 폰에서도 칸이 찌그러지지 않는다. */
 function buildMessageTable(headerCells, rows) {

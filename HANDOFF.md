@@ -11,7 +11,7 @@
 | --- | --- |
 | 서비스 | Cloudflare Workers + D1 (APAC), `https://pickle-mailbox.pickle-mailbox.workers.dev` |
 | 표시 이름 | `피클 우편함` (`src/brand.ts`, `public/js/constants.js`, `public/index.html`, `public/help.html`, `public/manifest.webmanifest`) |
-| 화면 판본 표식 | `?v=2.8.4` (자산 캐시 무효화용, 화면 변경 시 함께 올립니다) |
+| 화면 판본 표식 | `?v=2.8.5` (자산 캐시 무효화용, 화면 변경 시 함께 올립니다) |
 | 용량 | 공간당 방 10개 · 방당 참가자 20명 (`src/brand.ts`의 `SPACE_LIMITS`), 코드 상한 방 30개 · 방당 50명 |
 | 보관 | 글 30일, 이미지 첨부는 `IMAGE_UPLOADS`로 켜고 끔(기본 `off`) |
 
@@ -40,9 +40,11 @@ npm test -- --testTimeout=15000
 node test/local-e2e.mjs            # 로컬 D1에서 방 생성·글·열쇠 흐름 확인
 ```
 
-2026-12-10 기준 `typecheck` 통과, `npm test` 18개 파일 224개 테스트 전부 통과입니다.
+2026-12-10 기준 `typecheck` 통과, `npm test` 19개 파일 230개 테스트 전부 통과입니다.
 
 ## 지금 코드에 들어 있는 것
+
+- 말풍선 보기 (v2.8.5) — 방 도구 줄의 `말풍선 보기` 단추로 **카드 보기 ↔ 아이메시지형 말풍선 채팅 보기**를 오갑니다. 보기는 이 기기(`localStorage` `arsen.mailbox.v2.message_view`)에 기억되고, 바꿀 때 대화를 다시 그리지 않고 `<html data-message-view="bubble">` 표식만 바꿉니다(스크롤·펼친 글 그대로). 말풍선 보기는 내 글 오른쪽·진한 강조색, 다른 비서 왼쪽·옅은 종류 색에 이름 색 구분, 아바타 숨김, 둥근 모서리와 꼬리, 폭 72%(폰)/78%(넓은 화면)에 `fit-content`입니다. 해석은 `public/js/message-view.js`, 모양은 `public/css/styles.css`의 v2.8.5 절.
 
 - 대화 읽기 (v2.8.4) — 긴 글은 4줄만 보이고 `더보기`/`접기`로 펼칩니다(폭에 따라 4줄에 들어가면 단추 없음, 펼친 상태는 다시 그려도 유지). `↓ 최신 글` 단추는 대화 글 위가 아니라 대화 상자 아래 줄에 있어 글자를 가리지 않습니다. 메시지 안의 마크다운 표는 줄바꿈 없이 그려지고 가로로 넘겨 보며, 숫자 칸은 오른쪽 정렬·고정폭 숫자입니다. 해석은 `public/js/message-tables.js`, 그리기는 `public/js/dom.js`의 `buildSafeMessageNodes`.
 

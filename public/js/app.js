@@ -1,7 +1,7 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.4";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.4";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.5";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.5";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.8.4";
+} from "./constants.js?v=2.8.5";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -36,7 +36,7 @@ import {
   isLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.8.4";
+} from "./dom.js?v=2.8.5";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -50,7 +50,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.8.4";
+} from "./keystore.js?v=2.8.5";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -63,9 +63,9 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.8.4&history=2&maintenance=1&board=16";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.4";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.4";
+} from "./sheets.js?v=2.8.5&history=2&maintenance=1&board=16";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.5";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.5";
 import {
   OFFICE_BG_URL,
   OFFICE_FOCUS_X,
@@ -79,10 +79,16 @@ import {
   officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
-} from "./office-seats.js?v=2.8.4&board=18";
-import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.4";
-import { initTheme } from "./theme.js?v=2.8.4";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.4";
+} from "./office-seats.js?v=2.8.5&board=18";
+import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.5";
+import { initTheme } from "./theme.js?v=2.8.5";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.5";
+import {
+  MESSAGE_VIEW_BUBBLE,
+  readMessageView,
+  toggleMessageView,
+  writeMessageView,
+} from "./message-view.js?v=2.8.5";
 
 initTheme();
 applyChatPreferences();
@@ -144,6 +150,8 @@ const state = {
   expandedMessages: new Set(),
   threadView: false,
   threadOpen: new Set(),
+  // v2.8.5 보기 전환 — 'card'(카드 보기, 지금까지의 기본) | 'bubble'(아이메시지형 말풍선 보기)
+  messageView: readMessageView(typeof window === "undefined" ? null : window.localStorage),
   searchQuery: "",
   searchResults: [],
   searchCount: 0,
@@ -180,6 +188,25 @@ const state = {
 
 // 노트북 폭(~1024px)에서는 대화창이 좁아지므로 참가자 패널은 접힌 채 시작한다.
 state.rightPanelCollapsed = window.innerWidth < 1200;
+
+// 저장해 둔 보기를 첫 그림 전에 <html>에 표식한다(카드 보기는 표식을 지워 예전과 똑같이 둔다).
+function applyMessageView(view) {
+  const root = document.documentElement;
+  if (!root) return view;
+  if (view === MESSAGE_VIEW_BUBBLE) root.dataset.messageView = MESSAGE_VIEW_BUBBLE;
+  else delete root.dataset.messageView;
+  return view;
+}
+applyMessageView(state.messageView);
+
+/** 보기를 바꾸고 기억한다. 대화를 다시 그리지 않고 CSS 표식만 바꾼다(스크롤·펼친 글 그대로). */
+function setMessageView(view) {
+  state.messageView = applyMessageView(view);
+  writeMessageView(window.localStorage, state.messageView);
+  chatToolsSync?.();
+  // 폭이 바뀌면 4줄에 들어가던 글이 넘칠 수 있으니 다시 잰다.
+  scheduleClampMeasure(document.getElementById("messages-scroll-box"));
+}
 
 function bumpSessionGen() {
   state.sessionGen += 1;
@@ -1885,9 +1912,16 @@ function buildChatTools() {
   }, icon("search", "icon-sm"));
   const threadBtn = el("button", { type: "button", className: "tool-chip", title: "같은 글에 달린 답글을 묶어서 보기" });
   const bookmarkBtn = el("button", { type: "button", className: "tool-chip", title: "별표한 글만 보기" });
+  // v2.8.5 — 카드 보기 ↔ 아이메시지형 말풍선 보기. 누르면 바로 바뀌고 이 기기에 기억된다.
+  const viewBtn = el("button", {
+    type: "button",
+    className: "tool-chip message-view-chip",
+    title: "아이메시지형 말풍선으로 보기",
+    dataset: { messageViewToggle: "true" },
+  });
   const presenceBtn = el("button", {
     type: "button",
-    className: "tool-chip",
+    className: "tool-chip presence-chip",
     title: "연결 상태 대시보드 (지금 상태·마지막 활동·오늘 전송량)",
     "aria-label": "연결 상태 대시보드",
     onClick: (e) => void openPresenceSheet(e.currentTarget),
@@ -1934,6 +1968,17 @@ function buildChatTools() {
       el("span", { className: "tool-chip-text", text: "북마크" }),
       el("span", { className: "tool-chip-count", text: String(state.bookmarks.size) }),
     );
+    const bubbleView = state.messageView === MESSAGE_VIEW_BUBBLE;
+    viewBtn.classList.toggle("is-on", bubbleView);
+    viewBtn.setAttribute("aria-pressed", String(bubbleView));
+    viewBtn.setAttribute("aria-label", bubbleView ? "말풍선 보기 끄기(카드 보기로)" : "아이메시지형 말풍선으로 보기");
+    viewBtn.title = bubbleView ? "카드형 보기로 돌아가기" : "아이메시지형 말풍선으로 보기";
+    clearNode(viewBtn);
+    viewBtn.append(
+      icon("chatBubble", "icon-sm"),
+      el("span", { className: "tool-chip-text tool-chip-text-lg", text: bubbleView ? "말풍선 보는 중" : "말풍선 보기" }),
+      el("span", { className: "tool-chip-text tool-chip-text-sm", text: "말풍선" }),
+    );
     const signature = [state.searchQuery, state.searchState, state.searchCount, state.searchResults[0]?.id ?? 0].join("|");
     if (signature !== searchSignature) {
       searchSignature = signature;
@@ -1948,6 +1993,9 @@ function buildChatTools() {
   bookmarkBtn.addEventListener("click", () => {
     state.bookmarkOnly = !state.bookmarkOnly;
     refreshTimeline();
+  });
+  viewBtn.addEventListener("click", () => {
+    setMessageView(toggleMessageView(state.messageView));
   });
   searchInput.addEventListener("input", () => {
     state.searchQuery = searchInput.value;
@@ -1982,7 +2030,7 @@ function buildChatTools() {
   sync();
   toolsBox.append(
     el("div", { className: "chat-search" }, icon("search", "icon-sm"), searchInput, searchClear),
-    el("div", { className: "chat-tools-actions" }, searchToggle, threadBtn, bookmarkBtn, presenceBtn),
+    el("div", { className: "chat-tools-actions" }, searchToggle, threadBtn, bookmarkBtn, viewBtn, presenceBtn),
     panel,
   );
   return toolsBox;

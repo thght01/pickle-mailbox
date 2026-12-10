@@ -123,8 +123,14 @@ try {
     assert.equal(response.status, status, method + " " + path);
     return response.json();
   }
-  const release = "?v=2.3.0";
-  const appEntry = "/js/app.js" + release + "&history=2&maintenance=1";
+  // 화면 판본 표식은 index.html 한 곳에서만 읽는다(판본을 올릴 때마다 이 검사를 고치지 않게).
+  const indexHtml = await readFile("public/index.html", "utf8");
+  const version = /\/js\/app\.js\?v=([0-9]+\.[0-9]+\.[0-9]+)/.exec(indexHtml)?.[1];
+  assert.ok(version, "index.html has the screen version");
+  const release = "?v=" + version;
+  const appEntry = "/js/app.js" + release;
+  // 도움말 화면은 자기 판본을 따로 쓴다(별도 정적 문서라 앱 판본과 함께 올리지 않는다).
+  const helpVersion = /\/js\/help-init\.js\?v=([0-9]+\.[0-9]+\.[0-9]+)/.exec(await readFile("public/help.html", "utf8"))?.[1] ?? version;
   for (const path of ["/", "/app", "/app/", "/app/legacy/", "/r/legacy/", "/r/legacy", "/help.html"]) {
     const r = await fetch(base + path, { redirect: "manual" });
     assert.equal(r.status, 200, "asset " + path);
@@ -133,19 +139,20 @@ try {
     assert.ok(r.headers.get("content-security-policy").includes("frame-ancestors 'none'"));
     const html = await r.text();
     const help = path === "/help.html";
-    const entry = help ? "/js/help-init.js" + release : appEntry.replaceAll("&", "&amp;");
-    assert.ok(html.includes("피클 우편함") && html.includes('src="' + entry + '"'));
+    const pageRelease = help ? "?v=" + helpVersion : release;
+    const entry = help ? "/js/help-init.js" + pageRelease : appEntry;
+    assert.ok(html.includes("피클 우편함") && html.includes('src="' + entry), path + " entry " + entry);
     const styles = help ? ["tokens", "styles"] : ["tokens", "styles", "chat-skins"];
-    for (const style of styles) assert.ok(html.includes('href="/css/' + style + '.css' + release + '"'));
+    for (const style of styles) assert.ok(html.includes('href="/css/' + style + '.css' + pageRelease), style + " stylesheet on " + path);
     if (!help) assert.match(html, /name="turnstile-sitekey" content="1x00000000000000000000AA"/);
   }
-  const modules = new Set([appEntry, "/js/help-init.js" + release]);
+  const modules = new Set([appEntry, "/js/help-init.js?v=" + helpVersion]);
   for (const path of modules) {
     const r = await fetch(base + path);
     assert.equal(r.status, 200, path);
     for (const [, specifier] of (await r.text()).matchAll(/\bfrom\s+"(\.[^"]+)"/g)) {
       const target = new URL(specifier, base + path);
-      assert.equal(target.search, release + (target.pathname === "/js/sheets.js" ? "&history=2&maintenance=1" : ""), path + " imports " + specifier);
+      assert.equal(target.searchParams.get("v"), version, path + " imports " + specifier);
       modules.add(target.pathname + target.search);
     }
   }
