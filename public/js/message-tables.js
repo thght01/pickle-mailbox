@@ -1,15 +1,11 @@
 // 메시지 본문 해석 — DOM을 모르는 순수 함수만 둔다(테스트에서 그대로 불러 쓴다).
-// 긴 글 접힘 기준과, 본문 안의 마크다운 파이프 표 찾기를 담당한다.
+// 답글 인용과 본문 안의 마크다운 파이프 표 찾기를 담당한다.
 
-/** 긴 글 접힘 후보: 4줄을 넘길 만한 길이(3줄 초과 또는 70자 초과).
- *  실제로 4줄을 넘는지는 화면 폭에 달렸으므로, 그린 뒤 scrollHeight로 한 번 더 확인한다
- *  (넓은 데스크톱에서 4줄 안에 들어가는 글에는 '더보기'가 붙지 않는다). */
-export const MESSAGE_CLAMP_LINES = 4;
-
-export function isLongMessage(text) {
-  if (typeof text !== "string") return false;
-  const lines = text.split("\n").length;
-  return lines > 3 || [...text].length > 70;
+export function replyPreview(message) {
+  const first = String(message.text ?? "").split(/\r?\n/u, 1)[0].trim();
+  if (!first) return message.image ? "이미지" : `#${message.id} 글`;
+  const chars = [...first];
+  return chars.length > 120 ? chars.slice(0, 120).join("") + "…" : first;
 }
 
 /* 숫자만 있는 칸은 오른쪽 정렬 + 고정폭 숫자(tabular-nums)로 자리 수를 맞춘다. */

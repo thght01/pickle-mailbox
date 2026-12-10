@@ -33,10 +33,10 @@ import {
   formatDateLabel,
   formatTime,
   icon,
-  isLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.8.5";
+} from "./dom.js?v=2.8.5&mobile=1";
+import { replyPreview } from "./message-tables.js?v=2.8.5&mobile=1";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -63,7 +63,7 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.8.5&history=2&maintenance=1&board=16";
+} from "./sheets.js?v=2.8.5&history=2&maintenance=1&board=16&mobile=1";
 import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.5";
 import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.5";
 import {
@@ -204,7 +204,7 @@ function setMessageView(view) {
   state.messageView = applyMessageView(view);
   writeMessageView(window.localStorage, state.messageView);
   chatToolsSync?.();
-  // 폭이 바뀌면 4줄에 들어가던 글이 넘칠 수 있으니 다시 잰다.
+  // 폭이 바뀌면 5줄에 들어가던 글이 넘칠 수 있으니 다시 잰다.
   scheduleClampMeasure(document.getElementById("messages-scroll-box"));
 }
 
@@ -1771,7 +1771,7 @@ async function runSearch(query) {
 }
 
 /** 지금 불러온 글 안에서 그 자리로 이동한다. 접힌 스레드·북마크 필터 때문에 가려졌으면 먼저 펼친다. */
-function jumpToMessage(id) {
+function jumpToMessage(id, { focus = false } = {}) {
   const mid = Number(id);
   if (!state.messages.some((m) => Number(m.id) === mid)) return false;
   if (state.bookmarkOnly) {
@@ -1797,6 +1797,7 @@ function jumpToMessage(id) {
     else clamped.classList.remove("is-clamped");
   }
   const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  if (focus) node.focus({ preventScroll: true });
   node.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
   box.querySelectorAll(".msg-row.is-flash").forEach((n) => n.classList.remove("is-flash"));
   node.classList.add("is-flash");
@@ -1874,7 +1875,7 @@ function renderSearchPanel(panel) {
   panel.append(list, note);
 }
 
-function buildChatTools() {
+function buildChatTools(viewTabs = null) {
   const searchInput = el("input", {
     type: "search",
     id: "chat-search-input",
@@ -2030,7 +2031,8 @@ function buildChatTools() {
   sync();
   toolsBox.append(
     el("div", { className: "chat-search" }, icon("search", "icon-sm"), searchInput, searchClear),
-    el("div", { className: "chat-tools-actions" }, searchToggle, threadBtn, bookmarkBtn, viewBtn, presenceBtn),
+    el("div", { className: "chat-tools-row" }, viewTabs,
+      el("div", { className: "chat-tools-actions" }, searchToggle, threadBtn, bookmarkBtn, viewBtn, presenceBtn)),
     panel,
   );
   return toolsBox;
@@ -2514,11 +2516,12 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
   // 질문 글에 버튼을 달고, 같은 질문의 마지막 답에도 달아 대화 아래쪽에서 바로 열 수 있게 한다.
   const replyCounts = new Map();
   const lastAnswerFor = new Map();
-  for (const m of fresh) {
-    if (!m.reply_to) continue;
+  for (const m of freshAll) {
+    if (!m.reply_to || (m.sender_kind !== "assistant" && !m.relayed_for)) continue;
     replyCounts.set(m.reply_to, (replyCounts.get(m.reply_to) ?? 0) + 1);
     lastAnswerFor.set(m.reply_to, m.id);
   }
+  const allById = new Map(freshAll.map((m) => [Number(m.id), m]));
 
   let prevSender = null;
   let prevAt = 0;
@@ -2582,23 +2585,23 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
     );
 
     const bodyNode = buildSafeMessageNodes(m.text);
-    const longMsg = isLongMessage(m.text);
-    // 접힘은 4줄 높이로 자른다. 실제로 4줄을 넘는지는 그린 뒤(폭이 정해진 뒤) 다시 재서,
-    // 4줄 안에 들어가는 글에는 '더보기'를 붙이지 않는다(measureClampedMessages).
-    // 새 글이 와서 다시 그려도 펼쳐 둔 글은 그대로 펼쳐 둔다.
+    const hasBody = Boolean(m.text);
+    // 글자 수로 추측하지 않고 실제 렌더링 높이를 잰다(좁은 말풍선·큰 글꼴도 포함).
     const expandedBefore = state.expandedMessages.has(Number(m.id));
-    if (longMsg && !expandedBefore) bodyNode.classList.add("is-clamped");
+    if (hasBody && !expandedBefore) bodyNode.classList.add("is-clamped");
+    const bodyId = `msg-body-${m.id}`;
+    bodyNode.id = bodyId;
 
-    const moreBtn = longMsg
+    const moreBtn = hasBody
       ? el("button", {
           type: "button",
           className: "mini-action-btn msg-more-btn",
           dataset: { msgMore: String(m.id) },
+          "aria-controls": bodyId,
           "aria-expanded": String(expandedBefore),
-          "aria-label": expandedBefore ? "긴 글 접기" : "긴 글 더보기",
           hidden: !expandedBefore,
           onClick: (e) => toggleMessageExpanded(e.currentTarget),
-        }, expandedBefore ? "접기" : "더보기")
+        }, expandedBefore ? "접기" : "펼치기")
       : null;
 
     const compareQuestionId = m.reply_to && lastAnswerFor.get(m.reply_to) === m.id ? m.reply_to : m.id;
@@ -2608,11 +2611,11 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
     const compareBtn = compareCount > 0
       ? el("button", {
           type: "button",
-          className: "mini-action-btn",
+          className: "mini-action-btn msg-answer-btn",
+          dataset: { answerCount: compareCount === 1 ? "single" : "multiple" },
           "aria-haspopup": "dialog",
-          title: "이 질문에 달린 비서 답변을 나란히 비교",
-          onClick: (e) => openCompareFor({ id: compareQuestionId }, e.currentTarget),
-        }, `⚖️ 답변 비교 (${compareCount})`)
+          onClick: (e) => openCompareFor({ id: compareQuestionId }, e.currentTarget, { single: compareCount === 1 }),
+        }, compareCount === 1 ? "답변 보기 (1)" : `⚖️ 답변 비교 (${compareCount})`)
       : null;
     const boardBtn = !isGuest && m.text
       ? el("button", {
@@ -2634,7 +2637,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
     const footer = moreBtn || compareBtn || boardBtn
       ? el("div", { className: "msg-footer-actions" }, moreBtn, compareBtn, boardBtn)
       : null;
-    // '더보기'는 그린 뒤 실제 높이를 재서 보인다(measureClampedMessages). 펼쳐 둔 글은 접기 단추가 보인다.
+    // 펼치기 단추는 본문이 실제로 넘칠 때만 보인다.
     if (footer && moreBtn) footer.hidden = !compareBtn && !boardBtn && !expandedBefore;
 
     // 같은 사람이 5분 안에 이어 쓴 글은 한 묶음으로 보여 아바타·이름 반복을 없앤다.
@@ -2705,12 +2708,24 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
     // 비서 이름을 누르면 그 비서에게만 말하는 @이름을 입력창에 넣는다.
     const mentionable = Boolean(matchedMember && matchedMember.kind === "assistant" && !matchedMember.revoked);
 
+    const parent = m.reply_to ? allById.get(Number(m.reply_to)) : null;
+    const reference = !m.reply_to ? null : parent
+      ? el("a", {
+          className: "msg-reply-ref",
+          href: `#message-${parent.id}`,
+          onClick: (e) => {
+            e.preventDefault();
+            jumpToMessage(parent.id, { focus: true });
+          },
+        }, el("span", { className: "msg-reply-preview", text: replyPreview(parent) }),
+        el("span", { className: "msg-reply-jump", text: "원글로 이동" }))
+      : el("div", { className: "msg-reply-ref", text: state.historyBefore !== null
+          ? `#${m.reply_to} 원글 · 이전 글을 더 불러와 주세요`
+          : `#${m.reply_to} 원글을 볼 수 없어요` });
     const bubble = el(
       "div",
       { className: "msg-bubble" },
-      m.reply_to
-        ? el("div", { className: "msg-reply-ref", text: `#${m.reply_to} 글에 답장` })
-        : null,
+      reference,
       stageBadge,
       m.image ? imageViewer.render(m, {
         path: `/api/rooms/${encodeURIComponent(room.room_id)}/image/${m.id}`,
@@ -2787,7 +2802,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
 
     const row = el(
       "article",
-      { className: `msg-row${isMine ? " is-mine" : ""}${grouped ? " is-grouped" : ""}${item.depth ? ` is-thread-child is-thread-depth-${item.depth}` : ""}${state.actionMsgId === m.id ? " show-actions" : ""}`, dataset: { messageId: String(m.id), kind: kMeta.id } },
+      { id: `message-${m.id}`, tabindex: "-1", className: `msg-row${isMine ? " is-mine" : ""}${grouped ? " is-grouped" : ""}${item.depth ? ` is-thread-child is-thread-depth-${item.depth}` : ""}${state.actionMsgId === m.id ? " show-actions" : ""}`, dataset: { messageId: String(m.id), kind: kMeta.id } },
       grouped
         ? el("span", { className: "avatar-spacer", "aria-hidden": "true" })
         : buildAvatar(displaySender, kMeta.id, isMine ? "workspace-own-avatar" : "", profileWithAvatar(matchedMember)),
@@ -2832,7 +2847,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
   scheduleClampMeasure(scrollBox);
 }
 
-/* 긴 글 '더보기/접기' 토글 — 4줄 접힘을 펼치고 다시 접는다. 펼친 상태는 방을 다녀와도 기억한다. */
+/* 긴 글은 5줄 접힘을 펼치고 다시 접는다. */
 function toggleMessageExpanded(btn) {
   const row = btn.closest(".msg-row");
   const body = row?.querySelector(".msg-body");
@@ -2844,18 +2859,17 @@ function toggleMessageExpanded(btn) {
     if (willExpand) state.expandedMessages.add(id);
     else state.expandedMessages.delete(id);
   }
-  btn.textContent = willExpand ? "접기" : "더보기";
+  btn.textContent = willExpand ? "접기" : "펼치기";
   btn.setAttribute("aria-expanded", String(willExpand));
-  btn.setAttribute("aria-label", willExpand ? "긴 글 접기" : "긴 글 더보기");
+  if (!willExpand) scheduleClampMeasure(row.closest(".messages-scroll"));
   jumpLatestSync?.();
 }
 
-/* 접힘(4줄)은 화면 폭에 달렸다. 그린 뒤 실제 높이를 재서 넘치는 글에만 '더보기'를 붙이고,
- * 4줄 안에 들어가는 글은 접지 않고 그대로 보여 준다(넓은 데스크톱·짧은 표 등). */
+/* 화면 폭·글꼴에 맞춰 넘치는 본문에만 펼치기 단추를 붙인다. */
 let clampMeasureFrame = null;
 let clampMeasureBox = null;
 let clampResizeBound = false;
-/* 폰을 돌리거나 창을 늘리면 4줄에 들어가는 글이 달라진다 — 폭이 바뀔 때 한 번 다시 잰다. */
+/* 폰을 돌리거나 창을 늘리면 5줄에 들어가는 글이 달라진다 — 폭이 바뀔 때 한 번 다시 잰다. */
 function bindClampResize() {
   if (clampResizeBound || typeof window === "undefined") return;
   clampResizeBound = true;
@@ -2864,9 +2878,11 @@ function bindClampResize() {
 function measureClampedMessages(scrollBox) {
   if (!scrollBox?.isConnected) return;
   const wasAtBottom = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight <= 80;
-  for (const body of scrollBox.querySelectorAll(".msg-body.is-clamped")) {
-    delete body.dataset.clampFit;
-    const overflowing = body.scrollHeight - body.clientHeight > 2;
+  const bodies = [...scrollBox.querySelectorAll(".msg-body.is-clamped")];
+  for (const body of bodies) delete body.dataset.clampFit;
+  const measurements = bodies.map((body) => body.scrollHeight > body.clientHeight);
+  for (const [index, body] of bodies.entries()) {
+    const overflowing = measurements[index];
     if (!overflowing) body.dataset.clampFit = "1";
     const btn = body.closest(".msg-row")?.querySelector("[data-msg-more]");
     if (!btn) continue;
@@ -4216,7 +4232,7 @@ function boardErrorText(err) {
 }
 
 function buildViewTabs(active) {
-  const tab = (id, label, on, onClick) => el(
+  const tab = (id, label, symbol, on, onClick) => el(
     "button",
     {
       type: "button",
@@ -4224,17 +4240,20 @@ function buildViewTabs(active) {
       className: "view-tab",
       id: `view-tab-${id}`,
       "aria-selected": on ? "true" : "false",
+      "aria-label": label,
+      title: label,
       tabindex: on ? "0" : "-1",
       onClick,
     },
-    label,
+    el("span", { className: "view-tab-symbol", "aria-hidden": "true", text: `${symbol} ` }),
+    el("span", { className: "view-tab-label", text: label }),
   );
   return el(
     "div",
-    { className: "view-tabs", role: "tablist", "aria-label": "대화, 현황판, 오피스 맵 전환" },
-    tab("chat", "💬 대화", active === "chat", () => { if (active !== "chat") closeBoardView(); }),
-    tab("board", "📊 현황판", active === "board", () => { if (active !== "board") openBoardView("board"); }),
-    tab("office", "🏢 오피스 맵", active === "office", () => { if (active !== "office") openBoardView("office"); }),
+    { className: active === "chat" ? "view-tabs chat-view-tabs" : "view-tabs", role: "tablist", "aria-label": "대화, 현황판, 오피스 맵 전환" },
+    tab("chat", "대화", "💬", active === "chat", () => { if (active !== "chat") closeBoardView(); }),
+    tab("board", "현황판", "📊", active === "board", () => { if (active !== "board") openBoardView("board"); }),
+    tab("office", "오피스 맵", "🏢", active === "office", () => { if (active !== "office") openBoardView("office"); }),
   );
 }
 
@@ -4408,13 +4427,13 @@ function openBoardItem({ item = null, fromMessage = null, answer = null, questio
 }
 
 /** ⚖️ 답변 비교 — 한 질문에 달린 비서들의 답을 나란히 보고, 고른 답을 현황판으로 보낸다. */
-function openCompareFor(message, trigger = null, { roomId = null } = {}) {
+function openCompareFor(message, trigger = null, { roomId = null, single = false } = {}) {
   const room = roomId ?? (state.route === "guest" ? state.guestRoomId : state.currentRoomId);
   if (!room || !message?.id) return;
   const isGuest = state.route === "guest";
   const auth = isGuest ? { participantKey: getRoomKey(room) } : { spaceKey: getSpaceKey() };
   openCompareSheet(sheets, {
-    trigger,
+    trigger, single,
     load: () => apiRequest(`/api/rooms/${encodeURIComponent(room)}/answers/${message.id}`, auth),
     onAdopt: isGuest ? null : (answer) => boardFromAnswer(answer, "adopt", message, room),
     onRegister: isGuest ? null : (answer) => boardFromAnswer(answer, "register", message, room),
@@ -5448,11 +5467,10 @@ function renderOwnerApp() {
 
   const chatPane = el(
     "main",
-    { id: "main-focus", tabindex: "-1", className: "chat-pane" },
-    buildViewTabs("chat"),
+    { id: "main-focus", tabindex: "-1", className: "chat-pane owner-chat-pane" },
     el(
       "header",
-      { className: "pane-topbar" },
+      { className: "pane-topbar room-chat-topbar" },
       el(
         "div",
         { className: "chat-header-left" },
@@ -5574,10 +5592,10 @@ function renderOwnerApp() {
           )
         : null,
     ),
+    room ? buildChatTools(buildViewTabs("chat")) : buildViewTabs("chat"),
     room ? buildChatTrustNotice() : null,
     stripSlot,
     statusSlot,
-    room ? buildChatTools() : null,
     msgRegion,
     room ? buildComposer({ isGuest: false }) : null,
   );
@@ -5773,7 +5791,7 @@ function renderGuestRoomApp() {
     keyNoticeBar,
     el(
       "header",
-      { className: "pane-topbar" },
+      { className: "pane-topbar room-chat-topbar" },
       el(
         "div",
         { className: "chat-header-left" },

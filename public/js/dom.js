@@ -8,7 +8,7 @@ import {
   kindMeta,
   resolveIntervalMinutes,
 } from "./constants.js?v=2.8.5";
-import { isNumericCell, splitMessageBlocks } from "./message-tables.js?v=2.8.5";
+import { isNumericCell, splitMessageBlocks } from "./message-tables.js?v=2.8.5&mobile=1";
 import { applyTheme, getThemeMode, onThemeChange } from "./theme.js?v=2.8.5";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -625,7 +625,6 @@ export function filterFreshMessages(messages, now = nowSeconds(), retentionDays 
   return messages.filter((m) => Number.isFinite(m?.created_at) && m.created_at > cutoff);
 }
 
-export { MESSAGE_CLAMP_LINES, isLongMessage } from "./message-tables.js?v=2.8.5";
 
 /** 마크다운 파이프 표 하나를 가로 스크롤 상자에 담아 만든다. 좁은 폰에서도 칸이 찌그러지지 않는다. */
 function buildMessageTable(headerCells, rows) {

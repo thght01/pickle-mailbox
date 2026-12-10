@@ -1914,10 +1914,10 @@ export function openBoardItemSheet(sheets, {
 }
 
 /** ⚖️ 한 질문에 달린 비서 답변을 카드로 나란히 비교한다. 데스크톱은 그리드, 폰은 가로 스와이프. */
-export function openCompareSheet(sheets, { trigger = null, load, onAdopt = null, onRegister = null, onOpenBoard = null }) {
+export function openCompareSheet(sheets, { trigger = null, load, onAdopt = null, onRegister = null, onOpenBoard = null, single = false }) {
   let disposed = false;
   sheets.openSheet({
-    title: "답변 비교",
+    title: single ? "답변 보기" : "답변 비교",
     trigger,
     panelClass: "is-comparison",
     onDispose: () => { disposed = true; },
@@ -1992,9 +1992,9 @@ export function openCompareSheet(sheets, { trigger = null, load, onAdopt = null,
             el("time", { text: question ? `${formatDateLabel(question.created_at)} ${formatTime(question.created_at)}` : "" })),
           el("div", { className: "compare-question-text" }, buildSafeMessageNodes(question?.text ?? "")),
         );
-        statusLine.textContent = answers.length
-          ? `${answers.length}명의 비서가 답했습니다. 나란히 보고 고르세요.`
-          : "아직 이 질문에 답한 비서가 없습니다.";
+        statusLine.textContent = answers.length === 0
+          ? "아직 이 질문에 답한 비서가 없습니다."
+          : answers.length === 1 ? "답변 1건" : `답변 ${answers.length}건을 나란히 볼 수 있어요.`;
         grid.replaceChildren(...answers.map(answerCard));
         hintLine.textContent = onAdopt && onRegister
           ? "‘이 안 채택’은 승인 대기 업무로, ‘현황판에 등록’은 대기 업무로 현황판에 저장됩니다."
