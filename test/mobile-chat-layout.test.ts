@@ -7,7 +7,7 @@ import app from "../public/js/app.js?raw";
 
 it("호명 칩이 참가자별 연결 상태 점을 들고 있다(폰에서 위쪽 상태 띠를 대신한다)", () => {
   expect(app).toContain('className: "call-chip-dot"');
-  expect(app).toContain("dataset: { state: pillState, participantId: participant.id }");
+  expect(app).toContain("dataset: { state: pillState, participantId: participant.participant_id }");
   // 15초 갱신은 칩을 다시 그리지 않고 점의 상태만 맞춘다(스크롤·포커스 보존).
   expect(app).toContain("composerChips?.syncStates?.()");
 });
