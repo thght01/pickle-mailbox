@@ -1,7 +1,7 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.5";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.5";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.8.6";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.8.6";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.8.5";
+} from "./constants.js?v=2.8.6";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -35,8 +35,8 @@ import {
   icon,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.8.5&mobile=1";
-import { replyPreview } from "./message-tables.js?v=2.8.5&mobile=1";
+} from "./dom.js?v=2.8.6&mobile=1";
+import { replyPreview } from "./message-tables.js?v=2.8.6&mobile=1";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -50,7 +50,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.8.5";
+} from "./keystore.js?v=2.8.6";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -63,9 +63,9 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.8.5&history=2&maintenance=1&board=16&mobile=1";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.5";
-import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.5";
+} from "./sheets.js?v=2.8.6&history=2&maintenance=1&board=16&mobile=1";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.8.6";
+import { OFFICE_MAX_SCALE, OFFICE_VIEW_RESET, chipFocusNext, clampView, panBy, zoomAt } from "./office-view.js?v=2.8.6";
 import {
   OFFICE_BG_URL,
   OFFICE_FOCUS_X,
@@ -79,16 +79,16 @@ import {
   officeUniqueByName,
   officeWorldBox,
   pickOfficeBubbles,
-} from "./office-seats.js?v=2.8.5&board=18";
-import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.5";
-import { initTheme } from "./theme.js?v=2.8.5";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.5";
+} from "./office-seats.js?v=2.8.6&board=18";
+import { officeCharacterId, officeCharacterSvg } from "./office-characters.js?v=2.8.6";
+import { initTheme } from "./theme.js?v=2.8.6";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.8.6";
 import {
   MESSAGE_VIEW_BUBBLE,
   readMessageView,
   toggleMessageView,
   writeMessageView,
-} from "./message-view.js?v=2.8.5";
+} from "./message-view.js?v=2.8.6";
 
 initTheme();
 applyChatPreferences();
@@ -174,7 +174,6 @@ const state = {
   boardNotice: "",
   boardTimer: null,
   rightPanelCollapsed: false,
-  guestNoticeCollapsed: false,
 
   statusBanner: null, // { kind: 'warn'|'danger'|'accent', text: string }
   offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
@@ -277,7 +276,6 @@ function resetSessionView() {
   state.boardError = "";
   state.boardNotice = "";
   state.rightPanelCollapsed = false;
-  state.guestNoticeCollapsed = false;
 }
 
 function closeSpace() {
@@ -1563,6 +1561,7 @@ function statusPillState(p) {
 }
 
 const STATUS_PILL_TEXT = Object.freeze({
+  unknown: "연결 상태 확인 안 됨",
   on: "확인 주기 안",
   wait: "확인 예정 시각 지남",
   off: "아직 확인 전",
@@ -1875,7 +1874,7 @@ function renderSearchPanel(panel) {
   panel.append(list, note);
 }
 
-function buildChatTools(viewTabs = null) {
+function buildChatTools(header, viewTabs = null, isGuest = false) {
   const searchInput = el("input", {
     type: "search",
     id: "chat-search-input",
@@ -1927,6 +1926,29 @@ function buildChatTools(viewTabs = null) {
     "aria-label": "연결 상태 대시보드",
     onClick: (e) => void openPresenceSheet(e.currentTarget),
   }, icon("users", "icon-sm"), el("span", { className: "tool-chip-text", text: "상태" }));
+  const moreBtn = el("button", {
+    type: "button", className: "tool-chip tool-chip-icon mobile-only", "aria-label": "더보기", "aria-haspopup": "dialog",
+    onClick: (e) => {
+      const trigger = e.currentTarget;
+      sheets.openSheet({ title: "방 도구", trigger, buildBody: (body, close) => {
+        const action = (label, run, pressed) => el("button", {
+          type: "button", className: "btn btn-block", "aria-pressed": pressed === undefined ? null : String(pressed),
+          onClick: () => { close(); run(); },
+        }, label);
+        body.append(el("div", { className: "chat-more-list" },
+          action(`북마크 (${state.bookmarks.size})`, () => bookmarkBtn.click(), state.bookmarkOnly),
+          action("말풍선 보기", () => viewBtn.click(), state.messageView === MESSAGE_VIEW_BUBBLE),
+          action("스레드로 보기", () => threadBtn.click(), state.threadView),
+          action("연결 상태", () => void openPresenceSheet(trigger)),
+          action("참가자", () => header.querySelector(".room-members-action")?.click()),
+          action("채팅 설정", () => openRoomChatSettings(isGuest, trigger)),
+          !isGuest ? action("방 설정", () => header.querySelector(".room-manage-action")?.click()) : null,
+          isGuest ? el("a", { className: "btn btn-block", href: "/help.html", text: "도움말" }) : null,
+        ));
+      } });
+    },
+  }, el("span", { "aria-hidden": "true", text: "⋯" }));
+  header.append(el("div", { className: "chat-mobile-actions" }, searchToggle, moreBtn));
   const toolsBox = el("div", {
     className: state.searchQuery ? "chat-tools is-searching" : "chat-tools",
     role: "group",
@@ -2032,10 +2054,10 @@ function buildChatTools(viewTabs = null) {
   toolsBox.append(
     el("div", { className: "chat-search" }, icon("search", "icon-sm"), searchInput, searchClear),
     el("div", { className: "chat-tools-row" }, viewTabs,
-      el("div", { className: "chat-tools-actions" }, searchToggle, threadBtn, bookmarkBtn, viewBtn, presenceBtn)),
+      el("div", { className: "chat-tools-actions" }, threadBtn, bookmarkBtn, viewBtn, presenceBtn)),
     panel,
   );
-  return toolsBox;
+  return el("div", { className: "room-chat-controls" }, header, toolsBox);
 }
 
 /** 북마크 토글 — 별표를 먼저 바꾸고 서버에 저장한다. */
@@ -2616,30 +2638,30 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
           dataset: { answerCount: compareCount === 1 ? "single" : "multiple" },
           "aria-haspopup": "dialog",
           onClick: (e) => openCompareFor({ id: compareQuestionId }, e.currentTarget, { single: compareCount === 1 }),
-        }, compareCount === 1 ? "답변 보기 (1)" : `⚖️ 답변 비교 (${compareCount})`)
+        }, compareCount === 1 ? "답변 1개" : `답변 비교 (${compareCount})`)
       : null;
-    const boardBtn = !isGuest && m.text
+    const messageMenuBtn = !isGuest && m.text
       ? el("button", {
-          type: "button",
-          className: "mini-action-btn",
-          "aria-haspopup": "dialog",
-          title: "이 글을 현황판 업무로 등록",
-          onClick: (e) => openBoardItem({
-            fromMessage: {
-              id: m.id,
-              text: m.text,
-              room_id: room.room_id,
-              participant_id: matchedMember?.kind === "assistant" ? matchedMember.participant_id : null,
-            },
-            trigger: e.currentTarget,
-          }),
-        }, "📊 현황판 등록")
+          type: "button", className: "msg-icon-btn msg-menu-btn",
+          "aria-label": `${displaySender}의 글 더보기`, "aria-haspopup": "dialog",
+          onClick: (e) => {
+            const trigger = e.currentTarget;
+            sheets.openSheet({ title: "메시지 도구", trigger, buildBody: (body, close) => {
+              body.append(el("button", { type: "button", className: "btn btn-block", onClick: () => {
+                close();
+                openBoardItem({
+                  fromMessage: {
+                    id: m.id, text: m.text, room_id: room.room_id,
+                    participant_id: matchedMember?.kind === "assistant" ? matchedMember.participant_id : null,
+                  },
+                  trigger,
+                });
+              } }, "현황판 등록"));
+            } });
+          },
+        }, el("span", { "aria-hidden": "true", text: "⋯" }))
       : null;
-    const footer = moreBtn || compareBtn || boardBtn
-      ? el("div", { className: "msg-footer-actions" }, moreBtn, compareBtn, boardBtn)
-      : null;
-    // 펼치기 단추는 본문이 실제로 넘칠 때만 보인다.
-    if (footer && moreBtn) footer.hidden = !compareBtn && !boardBtn && !expandedBefore;
+    const footer = compareBtn ? el("div", { className: "msg-footer-actions" }, compareBtn) : null;
 
     // 같은 사람이 5분 안에 이어 쓴 글은 한 묶음으로 보여 아바타·이름 반복을 없앤다.
     const senderKey = String(m.relayed_for || m.participant_id || m.sender);
@@ -2721,8 +2743,8 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
         }, el("span", { className: "msg-reply-preview", text: replyPreview(parent) }),
         el("span", { className: "msg-reply-jump", text: "원글로 이동" }))
       : el("div", { className: "msg-reply-ref", text: state.historyBefore !== null
-          ? `#${m.reply_to} 원글 · 이전 글을 더 불러와 주세요`
-          : `#${m.reply_to} 원글을 볼 수 없어요` });
+          ? "원글 · 이전 글을 더 불러와 주세요"
+          : "원글을 볼 수 없어요" });
     const bubble = el(
       "div",
       { className: "msg-bubble" },
@@ -2749,6 +2771,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
         },
       }) : null,
       m.text ? bodyNode : null,
+      moreBtn,
       m.choices ? buildChoiceButtons(m, { room, isGuest, auth, isCurrent, scrollBox }) : null,
       buildQuestionStatus(m, isGuest),
     );
@@ -2811,7 +2834,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
         "div",
         { className: "msg-col" },
         metaRow,
-        el("div", { className: "msg-bubble-row" }, bubble, replyBtn, starBtn, stageBtn),
+        el("div", { className: "msg-bubble-row" }, bubble, replyBtn, starBtn, stageBtn, messageMenuBtn),
         footer,
       ),
     );
@@ -2888,8 +2911,6 @@ function measureClampedMessages(scrollBox) {
     const btn = body.closest(".msg-row")?.querySelector("[data-msg-more]");
     if (!btn) continue;
     btn.hidden = !overflowing;
-    const footer = btn.closest(".msg-footer-actions");
-    if (footer) footer.hidden = [...footer.children].every((child) => child.hidden);
   }
   if (wasAtBottom) scrollBox.scrollTop = scrollBox.scrollHeight;
   jumpLatestSync?.();
@@ -3254,36 +3275,37 @@ async function openSpaceSettings(trigger) {
 
 function buildChatSettingsButton(isGuest, label = "채팅 설정", extraClass = "") {
   return el("button", { type: "button", className: `icon-btn${extraClass ? " " + extraClass : ""}`, "aria-label": label, title: label,
-    onClick: (event) => {
-      const trigger = event.currentTarget;
-      const roomId = isGuest ? state.guestRoomId : state.currentRoomId;
-      const session = state.sessionGen, view = state.roomGen;
-      const valid = () => session === state.sessionGen && view === state.roomGen;
-      const owner = isGuest ? null : currentParticipants().find((p) => p.is_owner);
-      openChatSettings(sheets, {
-        trigger,
-        roomName: isGuest ? state.guestMeta.roomName : currentRoom()?.name,
-        ownerName: owner?.name,
-        // Polling can replace the opener while the same room's sheet is still active.
-        onOpenSpaceSettings: isGuest ? null : () => {
-          if (valid()) openSpaceSettings(trigger);
-        },
-        onRename: owner ? async (name) => {
-          if (!valid()) throw new Error("room changed");
-          await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(owner.participant_id)}`,
-            { method: "PATCH", spaceKey: getSpaceKey(), body: { name } });
-          if (valid()) await pollCurrentRoom(false, true);
-        } : null,
-        onExport: roomId ? async (format) => {
-          try { await exportCurrentRoom(format, roomId, isGuest, valid); }
-          catch (err) {
-            if (valid() && isAuthRefusal(err)) handleDefinitiveAuthRefusal(err, isGuest);
-            throw err;
-          }
-        } : null,
-      });
-    },
+    onClick: (event) => openRoomChatSettings(isGuest, event.currentTarget),
   }, icon("settings"));
+}
+
+function openRoomChatSettings(isGuest, trigger) {
+  const roomId = isGuest ? state.guestRoomId : state.currentRoomId;
+  const session = state.sessionGen, view = state.roomGen;
+  const valid = () => session === state.sessionGen && view === state.roomGen;
+  const owner = isGuest ? null : currentParticipants().find((p) => p.is_owner);
+  openChatSettings(sheets, {
+    trigger,
+    roomName: isGuest ? state.guestMeta.roomName : currentRoom()?.name,
+    ownerName: owner?.name,
+    // Polling can replace the opener while the same room's sheet is still active.
+    onOpenSpaceSettings: isGuest ? null : () => {
+      if (valid()) openSpaceSettings(trigger);
+    },
+    onRename: owner ? async (name) => {
+      if (!valid()) throw new Error("room changed");
+      await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(owner.participant_id)}`,
+        { method: "PATCH", spaceKey: getSpaceKey(), body: { name } });
+      if (valid()) await pollCurrentRoom(false, true);
+    } : null,
+    onExport: roomId ? async (format) => {
+      try { await exportCurrentRoom(format, roomId, isGuest, valid); }
+      catch (err) {
+        if (valid() && isAuthRefusal(err)) handleDefinitiveAuthRefusal(err, isGuest);
+        throw err;
+      }
+    } : null,
+  });
 }
 
 /* 호명 칩 바 — 방에 있는 비서 이름을 그대로 넣어 호명 문법(다들·이름·A → B)을 한 번에 쓴다.
@@ -3293,12 +3315,14 @@ function buildChatSettingsButton(isGuest, label = "채팅 설정", extraClass = 
  * 방 주인 화면에서는 비서 칩을 길게 눌러 참가자 정보(이름·역할·열쇠)를 연다 — 띠의 사람 아이콘과 같은 시트다. */
 const CHIP_LONG_PRESS_MS = 550;
 
-function buildCallChipsRow({ onInsert, onMention = onInsert, onPick = null }) {
-  const assistants = currentParticipants().filter((p) => p.kind === "assistant" && !p.revoked);
+function buildCallChipsRow({ onInsert, onMention = onInsert, onPick = null, filter = "", guestPresence = null }) {
+  const assistants = currentParticipants().filter((p) => p.kind === "assistant" && !p.revoked &&
+    p.name.toLocaleLowerCase().startsWith(filter.toLocaleLowerCase()));
   if (!assistants.length) return null;
 
   const makeChip = (label, phrase, participant = null, isRelay = false) => {
-    const pillState = participant ? statusPillState(participant) : null;
+    const presence = guestPresence?.get(participant?.participant_id);
+    const pillState = participant ? (guestPresence && !presence ? "unknown" : statusPillState(presence ?? participant)) : null;
     const canPick = Boolean(participant && typeof onPick === "function");
     let pressTimer = null;
     let pressReady = false;
@@ -3319,6 +3343,7 @@ function buildCallChipsRow({ onInsert, onMention = onInsert, onPick = null }) {
           isRelay ? "call-chip is-relay" : participant ? "call-chip" : "call-chip is-all",
           participant ? "has-state" : "",
         ].filter(Boolean).join(" "),
+        dataset: participant ? { mentionName: participant.name, pickHint: pickLabel } : null,
         title: participant
           ? `${participant.name} · ${STATUS_PILL_TEXT[pillState]}${pickLabel}`
           : `입력창에 “${phrase}” 넣기`,
@@ -3337,7 +3362,7 @@ function buildCallChipsRow({ onInsert, onMention = onInsert, onPick = null }) {
       participant
         ? el("span", {
             className: "call-chip-dot",
-            dataset: { state: pillState, participantId: participant.id },
+            dataset: { state: pillState, participantId: participant.participant_id },
             "aria-hidden": "true",
           })
         : null,
@@ -3390,9 +3415,9 @@ function buildCallChipsRow({ onInsert, onMention = onInsert, onPick = null }) {
     role: "group",
     "aria-label": "호명 칩 — 누르면 입력창에 들어가고, 비서 이름은 길게 누르면 참가자 정보가 열립니다",
   });
-  row.append(makeChip("다들", "다들, "));
+  if (!filter) row.append(makeChip("다들", "다들, "));
   for (const p of assistants) row.append(makeChip(p.name, `@${p.name} `, p));
-  if (assistants.length >= 2) {
+  if (!filter && assistants.length >= 2) {
     row.append(el("span", { className: "call-chip-sep", "aria-hidden": "true" }));
     const [first, second] = assistants;
     row.append(makeChip(`${first.name} → ${second.name}`, `${first.name} → ${second.name}, `, null, true));
@@ -3463,8 +3488,19 @@ function buildComposer({ isGuest }) {
     syncMentionBar();
   }
 
-  textarea.addEventListener("input", syncInputState);
+  textarea.addEventListener("input", () => { syncInputState(); syncTypedMention(); });
+  textarea.addEventListener("click", syncTypedMention);
+  textarea.addEventListener("compositionend", syncTypedMention);
   textarea.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !e.isComposing && !callChipsSlot.hidden) {
+      e.preventDefault();
+      setMentionPicker(false);
+      return;
+    }
+    if (e.key === "ArrowDown" && !callChipsSlot.hidden && !e.isComposing) {
+      const first = callChipsSlot.querySelector("button");
+      if (first) { e.preventDefault(); first.focus(); return; }
+    }
     const submit = shouldSubmitMessage(e);
     if (submit) {
       e.preventDefault();
@@ -3679,9 +3715,14 @@ function buildComposer({ isGuest }) {
     syncInputState();
   };
   function setMention(name) {
-    const rest = dropLeadingMention(textarea.value);
+    const raw = textarea.value;
+    const partial = !leadingMention(raw) && !callChipsSlot.hidden &&
+      /^[ \t]*@([^\n]*)$/u.exec(raw.slice(0, textarea.selectionStart));
+    const rest = partial && partial[1] === mentionFilter
+      ? raw.slice(textarea.selectionStart).trimStart() : dropLeadingMention(raw);
     const prefix = `@${name} `;
     setComposerValue(prefix + rest, prefix.length);
+    setMentionPicker(false);
   }
   function clearMention() {
     setComposerValue(dropLeadingMention(textarea.value), 0);
@@ -3693,29 +3734,92 @@ function buildComposer({ isGuest }) {
     const base = dropLeadingMention(textarea.value).replace(/[ \t]+$/u, "");
     const merged = base ? `${base} ${phrase}` : phrase;
     setComposerValue(merged, merged.length);
+    setMentionPicker(false);
   };
 
   // 방 참가자가 늦게 도착하면 칩 줄도 다시 만든다(폴링 뒤 syncDynamicConversationUI 가 호출).
-  const callChipsSlot = el("div", { id: "composer-call-chips", className: "call-chips-slot" });
+  const callChipsSlot = el("div", { id: "composer-call-chips", className: "call-chips-slot", hidden: true });
+  let mentionFilter = "";
+  let guestPresenceLoading = false;
+  let guestPresenceAt = 0;
+  const guestPresence = isGuest ? new Map() : null;
+  async function refreshGuestPresence() {
+    if (!guestPresence || guestPresenceLoading || Date.now() - guestPresenceAt < 30000) return;
+    guestPresenceLoading = true;
+    guestPresenceAt = Date.now();
+    const room = state.guestRoomId;
+    try {
+      const data = await apiRequest(`/api/rooms/${encodeURIComponent(room)}/presence`, { participantKey: getRoomKey(room) });
+      if (!textarea.isConnected || session !== state.sessionGen || roomView !== state.roomGen) return;
+      guestPresence.clear();
+      for (const row of data?.participants ?? []) {
+        if (!row.revoked) guestPresence.set(row.participant_id, row);
+      }
+      syncCallChipStates();
+    } catch {
+      // The existing guest roster remains usable if the separate presence read is unavailable.
+    } finally {
+      guestPresenceLoading = false;
+    }
+  }
+  const mentionToggle = el("button", {
+    type: "button", className: "btn composer-mention-toggle", "aria-label": "@ 참가자 부르기",
+    "aria-expanded": "false", "aria-controls": callChipsSlot.id,
+    onClick: () => {
+      const open = callChipsSlot.hidden;
+      setMentionPicker(open);
+      if (open) (callChipsSlot.querySelector("button") ?? textarea).focus();
+    },
+  }, "@");
+  function setMentionPicker(open, filter = "") {
+    if (open && callChipsSlot.hidden) void refreshGuestPresence();
+    callChipsSlot.hidden = !open;
+    mentionToggle.setAttribute("aria-expanded", String(open));
+    if (filter !== mentionFilter) {
+      mentionFilter = filter;
+      refreshCallChips();
+    }
+  }
+  function syncTypedMention() {
+    const typed = /^[ \t]*@([^\n]*)$/u.exec(textarea.value.slice(0, textarea.selectionStart));
+    const filter = typed?.[1] ?? "";
+    const matches = mentionNames().some((name) => name.toLocaleLowerCase().startsWith(filter.toLocaleLowerCase()));
+    setMentionPicker(Boolean(typed && !leadingMention(textarea.value) && (!filter || matches)), filter);
+  }
+  callChipsSlot.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    setMentionPicker(false);
+    mentionToggle.focus();
+  });
+  const extras = el("div", { className: "composer-extra-actions" }, ...imagePicker.buttons, relayBtn, micBtn);
   function refreshCallChips() {
     if (callChipsSlot.contains(document.activeElement)) return;
     clearNode(callChipsSlot);
     const row = buildCallChipsRow({
       onInsert: insertCallPhrase,
       onMention: setMention,
+      filter: mentionFilter,
+      guestPresence,
       // 참가자 정보는 방 주인 앱에서만 연다(초대 손님 화면은 띠와 같게 정보 시트가 없다).
       onPick: isGuest ? null : (participant, trigger) => triggerParticipantDetail(participant, trigger),
     });
-    if (row) callChipsSlot.appendChild(row);
+    callChipsSlot.append(row ?? el("p", { className: "composer-hint", text: "부를 비서가 없어요." }));
+    callChipsSlot.append(extras);
   }
   // 15초마다 상태 점 색만 다시 맞춘다(칩을 다시 그리지 않으므로 스크롤·포커스가 튀지 않는다).
   function syncCallChipStates() {
     const dots = callChipsSlot.querySelectorAll(".call-chip-dot[data-participant-id]");
     if (!dots.length) return;
-    const byId = new Map(currentParticipants().map((p) => [p.id, p]));
+    const byId = guestPresence ?? new Map(currentParticipants().map((p) => [p.participant_id, p]));
     for (const dot of dots) {
       const participant = byId.get(dot.dataset.participantId);
-      if (participant) dot.dataset.state = statusPillState(participant);
+      const value = participant ? statusPillState(participant) : "unknown";
+      if (dot.dataset.state === value) continue;
+      dot.dataset.state = value;
+      const chip = dot.closest("button");
+      const { mentionName, pickHint } = chip.dataset;
+      chip.title = `${mentionName} · ${STATUS_PILL_TEXT[value]}${pickHint}`;
+      chip.setAttribute("aria-label", `${mentionName} · ${STATUS_PILL_TEXT[value]} · 눌러서 @${mentionName} 단독 멘션${pickHint}`);
     }
   }
   refreshCallChips();
@@ -3794,7 +3898,7 @@ function buildComposer({ isGuest }) {
     callChipsSlot,
     mentionBar,
     el("div", { className: "composer-row", role: "group", "aria-label": "메시지 작성" },
-      ...imagePicker.buttons, relayBtn, micBtn, textarea, sendBtn),
+      mentionToggle, textarea, sendBtn),
     shortcutHint,
     micStatus,
     imagePicker.status,
@@ -5466,10 +5570,7 @@ function renderOwnerApp() {
   observeHistoryScroll(msgScrollBox);
   const msgRegion = buildMessagesRegion(msgScrollBox);
 
-  const chatPane = el(
-    "main",
-    { id: "main-focus", tabindex: "-1", className: "chat-pane owner-chat-pane" },
-    el(
+  const chatHeader = el(
       "header",
       { className: "pane-topbar room-chat-topbar" },
       el(
@@ -5494,13 +5595,14 @@ function renderOwnerApp() {
               "button",
               {
                 type: "button",
-                className: "icon-btn",
+                className: "icon-btn room-manage-action",
                 "aria-label": "방 이름 변경 및 삭제",
                 title: "방 설정",
                 onClick: (e) =>
                   openRoomManageSheet(sheets, {
                     room,
-                    trigger: e.currentTarget,
+                    trigger: window.matchMedia("(max-width: 640px)").matches
+                      ? chatHeader.querySelector(".chat-mobile-actions button:last-child") ?? e.currentTarget : e.currentTarget,
                     onRenameRoom: async (rid, nextName) => {
                       const generation = state.sessionGen;
                       await apiRequest(`/api/rooms/${encodeURIComponent(rid)}`, {
@@ -5538,13 +5640,11 @@ function renderOwnerApp() {
         ? el(
             "div",
             { className: "chat-header-right" },
-            // 데스크톱에서는 좌측 상단의 같은 설정 버튼이 있으므로 모바일에서만 둔다.
-            buildChatSettingsButton(false, "채팅 설정", "mobile-only"),
             el(
               "button",
               {
                 type: "button",
-                className: "btn mobile-only",
+                className: "btn room-members-action mobile-only",
                 "aria-label": "참가자 시트 열기",
                 onClick: async (e) => {
                   const trigger = e.currentTarget;
@@ -5567,7 +5667,7 @@ function renderOwnerApp() {
                   openMobileMembersSheet(sheets, {
                     roomName: room.name,
                     participants: currentParticipants().map(profileWithAvatar),
-                    trigger,
+                    trigger: chatHeader.querySelector(".chat-mobile-actions button:last-child") ?? trigger,
                     onPickParticipant: (p, trig) => triggerParticipantDetail(p, trig),
                     onOpenAdd: (trig) => triggerAddParticipant(trig),
                   });
@@ -5592,8 +5692,11 @@ function renderOwnerApp() {
             ),
           )
         : null,
-    ),
-    room ? buildChatTools(buildViewTabs("chat")) : buildViewTabs("chat"),
+  );
+  const chatPane = el(
+    "main",
+    { id: "main-focus", tabindex: "-1", className: "chat-pane owner-chat-pane" },
+    room ? buildChatTools(chatHeader, buildViewTabs("chat")) : chatHeader,
     room ? buildChatTrustNotice() : null,
     stripSlot,
     statusSlot,
@@ -5721,43 +5824,9 @@ function renderGuestRoomApp() {
   }
 
   // 접을 수 있는 상단 열쇠 주의 안내 (3.2 #9 정본 문구)
-  const keyNoticeBar = state.guestNoticeCollapsed
-    ? el(
-        "div",
-        { className: "trust-strip" },
-        el("span", { text: "열쇠 보안 안내 접힘" }),
-        el(
-          "button",
-          {
-            type: "button",
-            className: "mini-action-btn",
-            onClick: () => {
-              state.guestNoticeCollapsed = false;
-              renderGuestRoomApp();
-            },
-          },
-          icon("chevronDown", "icon-sm"),
-          "안내 펼치기",
-        ),
-      )
-    : el(
-        "div",
-        { className: "guest-key-notice" },
-        el("span", { text: "이 링크가 열쇠예요. 다른 사람에게 보내지 마세요" }),
-        el(
-          "button",
-          {
-            type: "button",
-            className: "mini-action-btn",
-            onClick: () => {
-              state.guestNoticeCollapsed = true;
-              renderGuestRoomApp();
-            },
-          },
-          icon("chevronUp", "icon-sm"),
-          "접기",
-        ),
-      );
+  const keyNoticeBar = el("details", { className: "trust-strip chat-trust-notice guest-key-details" },
+    el("summary", { text: "열쇠 보안 안내" }),
+    el("p", { text: "이 링크가 열쇠예요. 다른 사람에게 보내지 마세요" }));
 
   const rememberGuest = el("input", {
     type: "checkbox",
@@ -5786,11 +5855,7 @@ function renderGuestRoomApp() {
   observeHistoryScroll(msgScrollBox);
   const msgRegion = buildMessagesRegion(msgScrollBox);
 
-  const shell = el(
-    "div",
-    { className: "guest-shell" },
-    keyNoticeBar,
-    el(
+  const guestHeader = el(
       "header",
       { className: "pane-topbar room-chat-topbar" },
       el(
@@ -5815,7 +5880,7 @@ function renderGuestRoomApp() {
       el(
         "div",
         { className: "chat-header-right" },
-        el("button", { type: "button", className: "icon-btn", "aria-label": "참가자 시트 열기",
+        el("button", { type: "button", className: "icon-btn room-members-action", "aria-label": "참가자 시트 열기",
           onClick: async (e) => {
             const trigger = e.currentTarget;
             const view = state.roomGen;
@@ -5824,7 +5889,8 @@ function renderGuestRoomApp() {
             openMobileMembersSheet(sheets, {
               roomName: state.guestMeta.roomName || "초대받은 방",
               participants: currentParticipants().map(profileWithAvatar),
-              trigger,
+              trigger: window.matchMedia("(max-width: 640px)").matches
+                ? guestHeader.querySelector(".chat-mobile-actions button:last-child") ?? trigger : trigger,
             });
           },
         }, icon("users")),
@@ -5837,11 +5903,15 @@ function renderGuestRoomApp() {
         ),
         el("a", { className: "link-nav", href: "/help.html", text: "안내" }),
       ),
-    ),
+  );
+  const shell = el(
+    "div", { className: "guest-shell" },
+    buildChatTools(guestHeader, null, true),
+    keyNoticeBar,
     buildChatTrustNotice(),
     stripSlot,
     statusSlot,
-    el("main", { id: "main-focus", tabindex: "-1", className: "chat-pane" }, buildChatTools(), msgRegion),
+    el("main", { id: "main-focus", tabindex: "-1", className: "chat-pane" }, msgRegion),
     buildComposer({ isGuest: true }),
   );
 

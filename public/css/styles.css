@@ -4412,12 +4412,6 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   letter-spacing: 0.02em;
 }
 
-/* 아바타는 카드 보기 전용. 말풍선 보기는 왼쪽/오른쪽 자리와 이름 색으로 구분한다. */
-:root[data-message-view="bubble"] .chat-pane .msg-row > .avatar,
-:root[data-message-view="bubble"] .chat-pane .msg-row > .avatar-spacer {
-  display: none;
-}
-
 /* 한 줄이 화면을 다 덮지 않게 — 아이메시지처럼 화면의 78%까지만 쓴다.
  * width: fit-content 라서 짧은 글은 글자 폭만큼만 차지하고 긴 글만 78%에서 접힌다. */
 :root[data-message-view="bubble"] .chat-pane .msg-col,
@@ -4488,8 +4482,7 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   line-height: var(--lh-snug);
 }
 
-/* 더보기·답변 비교·현황판 단추는 말풍선 바로 아래, 말풍선 쪽에 붙인다.
- * 말풍선 폭이 좁아지면서 단추 글자가 '더보 기'처럼 끊기지 않게 줄바꿈 없이 두고, 모자라면 단추째 다음 줄로 넘긴다. */
+/* 답변 단추는 말풍선 바로 아래에 둔다. */
 :root[data-message-view="bubble"] .chat-pane .msg-footer-actions {
   flex-wrap: wrap;
   margin: 3px 6px 0;
@@ -4513,7 +4506,7 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
     padding: 8px 12px;
   }
 
-  /* 아바타가 없어진 만큼 답글 들여쓰기도 줄인다. */
+  /* 폰에서는 답글 들여쓰기를 줄인다. */
   :root[data-message-view="bubble"] .chat-pane .msg-row.is-thread-child {
     margin-left: 12px;
   }
@@ -4567,24 +4560,15 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
 }
 
 @media (max-width: 640px) {
-  /* 첫 줄: 방 이름·방 동작. 둘째 줄: 화면 전환과 대화 도구. */
-  .room-chat-topbar { min-height: var(--control-h); }
-  .chat-tools-row { flex: 1 1 100%; gap: 4px; }
-  .chat-tools.is-searching .chat-search { order: 1; }
-  .chat-tools.is-searching .chat-search-panel { order: 2; }
-  .chat-tools-row .chat-tools-actions { width: auto; flex: 1; gap: 2px; }
   .chat-view-tabs { gap: 2px; flex: none; }
-  .chat-tools-row .tool-chip,
   .chat-view-tabs .view-tab { min-height: 34px; min-width: 32px; padding: 0 4px; }
-  .owner-chat-pane .chat-tools-row .tool-chip-text,
-  .owner-chat-pane .chat-tools-row .tool-chip-count,
   .chat-view-tabs .view-tab-symbol { display: none; }
   .chat-view-tabs .view-tab { font-size: var(--fs-12); }
   .composer-wrap { padding-block: var(--sp-1); }
   .composer-row { align-items: center; gap: 4px; }
   .composer-row > .btn { flex: none; padding-inline: 0; }
   .composer-row .composer-input {
-    height: calc(max(var(--fs-16), var(--chat-font-size)) * var(--chat-line-height) + 18px);
+    height: auto;
     font-size: max(var(--fs-16), var(--chat-font-size));
     overflow-y: auto;
     padding: 8px 6px;
@@ -4593,7 +4577,60 @@ a.board-action-link { text-decoration: none; display: inline-flex; align-items: 
   #composer-shortcut-hint { display: none; }
 }
 
-@media (max-width: 360px) {
-  .guest-shell .chat-tools-actions .message-view-chip .tool-chip-text,
-  .guest-shell .chat-tools-actions .presence-chip .tool-chip-text { display: none; }
+/* #1403: keep the mobile header to navigation, then room identity and two tools. */
+.room-chat-controls { flex-shrink: 0; }
+.chat-mobile-actions { display: none; }
+.chat-more-list, .composer-extra-actions { display: flex; gap: var(--sp-2); }
+.chat-more-list { flex-direction: column; }
+.composer-extra-actions { padding-top: var(--sp-1); }
+.call-chips-slot[hidden] { display: none; }
+.composer-mention-toggle { font-size: var(--fs-16); font-weight: 700; }
+.msg-bubble .msg-more-btn { margin-top: var(--sp-1); color: inherit; }
+.msg-menu-btn > span, .chat-mobile-actions > button:last-child > span {
+  font-size: 20px;
+  line-height: 1;
+}
+/* Give every text message a discoverable menu, including on touch displays. */
+.msg-bubble-row > .msg-menu-btn {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+}
+:root[data-message-view="bubble"] .chat-pane .msg-row > .avatar,
+:root[data-message-view="bubble"] .chat-pane .msg-row > .avatar-spacer {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+}
+:root[data-message-view="bubble"] .chat-pane .msg-row.is-mine > .avatar-spacer { display: none; }
+
+@media (max-width: 640px) {
+  .room-chat-controls { display: flex; flex-direction: column; }
+  .room-chat-controls .chat-tools,
+  .room-chat-controls .chat-tools-row { display: contents; }
+  .room-chat-controls .chat-tools-actions,
+  .room-chat-topbar .room-manage-action,
+  .room-chat-topbar .chat-header-right { display: none; }
+  .guest-shell .room-chat-topbar .chat-header-right { display: flex; }
+  .guest-shell .room-chat-topbar .chat-header-right > :not(.check-row) { display: none; }
+  .guest-shell .room-chat-topbar .title-sub { display: none; }
+  .room-chat-controls .chat-view-tabs {
+    order: -1;
+    border-bottom: 1px solid var(--line);
+    padding: 3px var(--sp-3);
+    background: var(--surface);
+  }
+  .room-chat-controls .chat-view-tabs .view-tab { max-width: none; }
+  .room-chat-topbar { min-height: 44px; gap: var(--sp-1); padding-inline: var(--sp-2); }
+  .chat-mobile-actions { display: flex; flex: none; gap: 4px; }
+  .chat-mobile-actions > .tool-chip { min-width: 38px; min-height: 38px; padding-inline: 0; }
+  .room-chat-controls .chat-tools.is-searching .chat-search {
+    flex: none;
+    margin: var(--sp-1) var(--sp-2);
+  }
+  .room-chat-controls .chat-search-panel { margin-inline: var(--sp-2); }
+  .call-chip-dot[data-state="unknown"] { background: transparent; outline: 1px dotted var(--muted); }
+  .composer-row > .btn { width: var(--control-h); }
+  .composer-row .composer-input { padding-inline: var(--sp-3); }
 }
